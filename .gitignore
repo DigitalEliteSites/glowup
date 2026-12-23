@@ -1,0 +1,9 @@
+# built / compile
+app/GlowUp.exe
+# personal, stays on your PC / personnel, reste sur ton PC
+app/reglages.txt
+app/journal.txt
+app/perso/
+app/icones/
+app/fonds/
+app/sauvegarde-origine/
