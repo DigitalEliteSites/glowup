@@ -215,7 +215,9 @@ namespace GlowUp
         class Etat { public bool Zoome; public W32.RECT Avant; public DateTime Debut, Rate = DateTime.MaxValue; }
         static readonly Dictionary<IntPtr, Etat> pleins = new Dictionary<IntPtr, Etat>(), anciens = new Dictionary<IntPtr, Etat>(); static HashSet<IntPtr> connues; static readonly Dictionary<IntPtr, int> dessous = new Dictionary<IntPtr, int>(); static System.Windows.Window noir;
         public static bool Contient(IntPtr h) { lock (pleins) return pleins.ContainsKey(h); }
-        public static bool Derriere { get { lock (pleins) return pleins.Keys.Any(h => !W32.IsIconic(h)); } } // une fenetre en plein ecran est encore visible sous la barre
+        // Reduite, cachee pres de l'horloge ou restee sur un autre bureau virtuel, une fenetre garde sa place dans « pleins » mais ne se voit plus.
+        static bool EnVue(IntPtr h) { return W32.IsWindow(h) && W32.IsWindowVisible(h) && !W32.IsIconic(h) && !W32.Voilee(h); }
+        public static bool Derriere { get { lock (pleins) return pleins.Keys.Any(EnVue); } } // une fenetre en plein ecran est encore visible sous la barre
         public static void Basculer(IntPtr h)
         {
             Etat e; lock (pleins) pleins.TryGetValue(h, out e); if (e != null) { Rendre(h, e); return; } if (!W32.IsWindow(h)) return;
@@ -228,10 +230,10 @@ namespace GlowUp
         {
             lock (pleins) pleins.Remove(h); var r = e.Avant; if (r.R > r.L) W32.SetWindowPos(h, IntPtr.Zero, r.L, r.T, r.R - r.L, r.B - r.T, 0x14); if (e.Zoome) W32.SansAnimation(delegate { W32.ShowWindow(h, 3); }); Barre.Revoir(); Suivre(h);
         }
-        // Tient le fond noir juste derriere la fenetre en plein ecran, et le retire quand il n'y en a plus.
+        // Tient le fond noir juste derriere la fenetre en plein ecran qu'on voit, et le retire des qu'on n'en voit plus aucune : sinon il cache le bureau.
         public static void Suivre(IntPtr premier)
         {
-            bool oui = Contient(premier); if (!oui) { bool vide; lock (pleins) vide = pleins.Count == 0; if (noir != null && vide) { noir.Close(); noir = null; } return; }
+            if (!Contient(premier) || !EnVue(premier)) { premier = LeDock.Fenetres().FirstOrDefault(h => Contient(h) && EnVue(h)); if (premier == IntPtr.Zero) { if (noir != null) { noir.Close(); noir = null; } return; } }
             if (noir == null) { noir = new System.Windows.Window { Title = "GlowUp - fond noir", WindowStyle = System.Windows.WindowStyle.None, ResizeMode = System.Windows.ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = System.Windows.Media.Brushes.Black, Left = 0, Top = 0, Width = System.Windows.SystemParameters.PrimaryScreenWidth, Height = System.Windows.SystemParameters.PrimaryScreenHeight }; noir.SourceInitialized += delegate { var k = new System.Windows.Interop.WindowInteropHelper(noir).Handle; W32.SetWindowLong(k, -20, W32.GetWindowLong(k, -20) | 0x08000080); int v = 1; W32.DwmSetWindowAttribute(k, 33, ref v, 4); W32.DwmSetWindowAttribute(k, 3, ref v, 4); W32.SetWindowPos(k, premier, 0, 0, 0, 0, 0x13); }; noir.Show(); }
             W32.SetWindowPos(new System.Windows.Interop.WindowInteropHelper(noir).Handle, premier, 0, 0, 0, 0, 0x13);
         }
@@ -268,7 +270,7 @@ namespace GlowUp
             {
                 var k = h; Fenetres.Dire(delegate { W32.RECT w; if (!W32.GetWindowRect(k, out w)) return; var c = W32.Cadre(k); var z = WF.Screen.PrimaryScreen.WorkingArea; int ht = Math.Min(c.B - c.T, z.Height); W32.SetWindowPos(k, IntPtr.Zero, w.L, z.Top - (c.T - w.T), w.R - w.L, ht + (c.T - w.T) + (w.B - c.B), 0x4014); });
             }
-            foreach (var h in agrandir) { var k = h; Fenetres.Dire(delegate { W32.ShowWindow(k, 3); }); } if (change) Fenetres.Dire(delegate { Barre.Revoir(); Suivre(W32.GetForegroundWindow()); });
+            foreach (var h in agrandir) { var k = h; Fenetres.Dire(delegate { W32.ShowWindow(k, 3); }); } if (change) Fenetres.Dire(delegate { Barre.Revoir(); Suivre(W32.GetForegroundWindow()); }); else if ((noir != null) != Derriere) Fenetres.Dire(delegate { Suivre(W32.GetForegroundWindow()); }); // garde-fou : jamais de fond noir sans sa fenetre
         }
         public static void Finir() { List<KeyValuePair<IntPtr, Etat>> l; lock (pleins) l = pleins.ToList(); foreach (var x in l) if (W32.IsWindow(x.Key)) Rendre(x.Key, x.Value); if (noir != null) { noir.Close(); noir = null; } }
     }
