@@ -36,18 +36,21 @@ namespace GlowUp
     {
         enum Etat { Rien, Attente, Suivi, Cote, Fini }
         public const double Seuil = 3, Course = 23; // il faut 3 mm pour choisir un sens ; 23 mm pour tout ouvrir (une vraie main fait 15 a 25 mm)
+        public Action Pose; public Action<bool> Leve; bool trois, passif; double t0, dernier;
         public Func<bool> Peut; public Action<bool> Debut; public Action<double> Suite; public Action<bool> Fin; public Action<string> Coup;
         Etat etat; bool haut; double avance, vitesse, vu; readonly Dictionary<int, Contact> pose = new Dictionary<int, Contact>();
         void Poser(List<Contact> l) { pose.Clear(); foreach (var c in l) pose[c.Id] = c; }
         public bool Occupe { get { return etat != Etat.Rien; } }
-        public void Repos() { if (etat == Etat.Suivi) Lacher(); etat = Etat.Rien; }
+        // Trois doigts viennent de quitter le pave : etait-ce un simple toucher ?
+        void Lever() { trois = false; if (Leve != null) Leve((passif || etat == Etat.Attente) && dernier - t0 < 600); }
+        public void Repos() { if (trois) Lever(); if (etat == Etat.Suivi) Lacher(); etat = Etat.Rien; }
         void Lacher() { etat = Etat.Fini; Fin(vitesse > 110 || (avance > Course * .36 && vitesse > -60)); }
         // Deplacement moyen des doigts deja la au debut.
         bool Mesurer(List<Contact> l, out double dx, out double dy) { dx = dy = 0; int n = 0; foreach (var c in l) { Contact p; if (!pose.TryGetValue(c.Id, out p)) continue; dx += c.X - p.X; dy += c.Y - p.Y; n++; } if (n == 0) return false; dx /= n; dy /= n; return true; }
         static double Ouverture(IEnumerable<Contact> l) { double x = l.Average(c => c.X), y = l.Average(c => c.Y); return l.Average(c => Math.Sqrt((c.X - x) * (c.X - x) + (c.Y - y) * (c.Y - y))); }
         public void Trame(List<Contact> l, double ms)
         {
-            int n = l.Count; if (n == 0) { Repos(); return; } if (etat == Etat.Fini) return; double dx, dy;
+            int n = l.Count; if (n >= 3) { dernier = ms; if (!trois) { trois = true; t0 = ms; passif = !Peut(); if (Pose != null) Pose(); } } else if (trois) Lever(); if (n == 0) { Repos(); return; } if (etat == Etat.Fini) return; double dx, dy;
             if (etat == Etat.Rien) { if (n < 3) return; if (!Peut()) { etat = Etat.Fini; return; } Poser(l); etat = Etat.Attente; return; }
             if (etat == Etat.Attente)
             {
@@ -141,6 +144,15 @@ namespace GlowUp
         }
         static int Bureaux() { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops")) { var b = k == null ? null : k.GetValue("VirtualDesktopIDs") as byte[]; return b == null ? 1 : Math.Max(1, b.Length / 16); } }
 
+        // GlowUp.exe --toucher : trois doigts inventes se posent, puis la recherche de Windows s'ouvre comme s'il les avait vus. Elle ne doit pas paraitre.
+        public static void Taper()
+        {
+            new Thread(delegate()
+            {
+                var m = Lier(() => true); var l = Enumerable.Range(0, 3).Select(i => new Contact { Id = i, X = 30 + 18 * i, Y = 30 }).ToList(); for (int t = 0; t < 90; t += 10) { m.Trame(l, t); Thread.Sleep(10); } m.Trame(new List<Contact>(), 90); Thread.Sleep(15); W32.ToucheWin(0x53);
+            }) { IsBackground = true }.Start();
+        }
+
         // GlowUp.exe --doigts : une main inventee joue le geste (trois doigts vers le haut, une pause, puis vers le bas), pour voir et pour les essais.
         public static void Jouer()
         {
@@ -150,7 +162,7 @@ namespace GlowUp
                 geste(45, 27, 500, true); Thread.Sleep(350); geste(27, 8, 350, false); Thread.Sleep(1200); geste(10, 44, 600, false);
             }) { IsBackground = true }; t.Start();
         }
-        static Main Lier(Func<bool> peut) { return new Main { Peut = peut, Debut = h => ui.BeginInvoke(new Action(delegate { Expose.Suivre(h); })), Suite = Expose.Avancer, Fin = ok => ui.BeginInvoke(new Action(delegate { Expose.Lacher(ok); })), Coup = c => ui.BeginInvoke(new Action(delegate { Faire(c); })) }; }
+        static Main Lier(Func<bool> peut) { return new Main { Pose = () => ui.BeginInvoke(DispatcherPriority.Send, new Action(Garde.Armer)), Leve = o => ui.BeginInvoke(DispatcherPriority.Send, new Action(delegate { Garde.Lever(o); })), Peut = peut, Debut = h => ui.BeginInvoke(new Action(delegate { Expose.Suivre(h); })), Suite = Expose.Avancer, Fin = ok => ui.BeginInvoke(new Action(delegate { Expose.Lacher(ok); })), Coup = c => ui.BeginInvoke(new Action(delegate { Faire(c); })) }; }
 
         // GlowUp.exe --doigts-voir fichier secondes : ce que dit le pave, sans rien declencher.
         public static void Voir(string f, int secondes)
@@ -161,6 +173,43 @@ namespace GlowUp
                 var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(secondes) }; t.Tick += delegate { Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Send); }; t.Start(); Dispatcher.Run(); o.Insert(1, n + " trames, " + max + " doigts a la fois ; " + pave.Fiche); File.WriteAllLines(f, o);
             }
         }
+    }
+
+    // Trois doigts poses, et Windows ouvre sa recherche. Le reglage qui coupe ce toucher n'est relu qu'a l'ouverture de session : GlowUp la voile et la referme avant qu'elle se voie.
+    // Rien ne tourne entre deux touchers ; la recherche ouverte autrement (touche Windows, barre des taches) n'est jamais genee.
+    static class Garde
+    {
+        static readonly W32.WinEventProc rappel = Evenement; static IntPtr crochet, w, avant, barre; static DispatcherTimer fin; static int tours, patience;
+        [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint cle, out byte op, out uint f);
+        static bool Est(IntPtr h) { if (W32.Classe(h) != "Windows.UI.Core.CoreWindow") return false; uint p; W32.GetWindowThreadProcessId(h, out p); return (W32.CheminProcessus(p) ?? "").EndsWith("\\SearchHost.exe", StringComparison.OrdinalIgnoreCase); }
+        static IntPtr Trouver() { IntPtr h = IntPtr.Zero; for (int i = 0; i < 200 && (h = W32.FindWindowEx(IntPtr.Zero, h, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero; i++) if (Est(h)) return h; return IntPtr.Zero; }
+        static void Voiler(IntPtr h, bool o)
+        {
+            if (!W32.IsWindow(h)) return; int ex = W32.GetWindowLong(h, -20); if (o) { W32.SetWindowLong(h, -20, ex | 0x80020); W32.SetLayeredWindowAttributes(h, 0, 0, 2); return; }
+            uint k, f; byte op; if ((ex & 0x80000) == 0 || !GetLayeredWindowAttributes(h, out k, out op, out f) || op != 0) return; W32.SetLayeredWindowAttributes(h, 0, 255, 2); W32.SetWindowLong(h, -20, ex & ~0x80020);
+        }
+        // La barre des taches de Windows monte avec la recherche : voilee aussi, mais seulement si elle etait deja rangee.
+        static bool Rangee(IntPtr h) { W32.RECT r; return W32.GetWindowRect(h, out r) && r.T >= System.Windows.Forms.Screen.PrimaryScreen.Bounds.Bottom - 4; }
+        static void Attendre(int ms) { fin.Stop(); fin.Interval = TimeSpan.FromMilliseconds(ms); fin.Start(); }
+        public static void Armer()
+        {
+            try
+            {
+                if (crochet == IntPtr.Zero) { if (!W32.IsWindow(w)) w = Trouver(); if (w != IntPtr.Zero && !W32.Voilee(w)) return; avant = W32.GetForegroundWindow(); crochet = W32.SetWinEventHook(0x8018, 0x8018, IntPtr.Zero, rappel, 0, 0, 0); if (crochet == IntPtr.Zero) return; Voiler(w, true); barre = W32.FindWindow("Shell_TrayWnd", null); if (barre != IntPtr.Zero && Rangee(barre)) Voiler(barre, true); else barre = IntPtr.Zero; if (fin == null) { fin = new DispatcherTimer(DispatcherPriority.Send); fin.Tick += delegate { Finir(); }; } } // deja ouverte : on s'en sert, on n'y touche pas
+                tours = patience = 0; Attendre(3000);
+            }
+            catch (Exception e) { Journal.Noter("garde", e); }
+        }
+        public static void Lever(bool toucher) { if (crochet != IntPtr.Zero) Attendre(toucher ? 900 : 1); }
+        static void Evenement(IntPtr k, uint e, IntPtr h, int o, int c, uint t, uint ms) { if (o != 0 || c != 0 || crochet == IntPtr.Zero) return; try { if (h != w) { if (!Est(h)) return; w = h; Voiler(w, true); } Refermer(); Attendre(30); } catch (Exception x) { Journal.Noter("garde", x); } }
+        // Elle se referme toute seule quand la fenetre d'avant reprend la main ; sinon, Echap.
+        static void Refermer() { if (W32.GetForegroundWindow() != w) return; W32.keybd_event(0xE8, 0, 0, UIntPtr.Zero); W32.keybd_event(0xE8, 0, 2, UIntPtr.Zero); if (tours < 8 && W32.IsWindow(avant) && avant != w) W32.SetForegroundWindow(avant); else { W32.keybd_event(0x1B, 0, 0, UIntPtr.Zero); W32.keybd_event(0x1B, 0, 2, UIntPtr.Zero); } }
+        static void Finir()
+        {
+            fin.Stop(); if (W32.IsWindow(w) && !W32.Voilee(w) && ++tours < 60) { Refermer(); Attendre(30); return; } if (barre != IntPtr.Zero && !Rangee(barre) && ++patience < 70) { Attendre(40); return; }
+            W32.UnhookWinEvent(crochet); crochet = IntPtr.Zero; Voiler(w, false); Voiler(barre, false); barre = IntPtr.Zero;
+        }
+        public static void Rendre() { Voiler(Trouver(), false); Voiler(W32.FindWindow("Shell_TrayWnd", null), false); } // si GlowUp a ete coupe net : « --taches »
     }
 
     // Lit les rapports bruts du pave. Certains envoient tous les doigts d'un coup, d'autres un doigt par rapport : on rassemble.

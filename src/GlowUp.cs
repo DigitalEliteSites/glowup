@@ -225,7 +225,7 @@ namespace GlowUp
             if (mode == "--apercu-galerie-widgets") { Dessin.Png(GalerieWidgets.Apercu(a.Length > 2 ? a[2] : "meteo"), a[1]); return 0; }
             if (mode == "--apercu-oeil") { CoupOeil.Apercu(a[1], a[2]); return 0; }
             if (mode == "--verrou-lire") { File.WriteAllText(a[1], Verrou.Actuel() ?? "", new UTF8Encoding(false)); return 0; }
-            if (mode == "--taches") { Taches.Rendre(); Niveaux.Rendre(); Banniere.Rendre(); return 0; }
+            if (mode == "--taches") { Taches.Rendre(); Niveaux.Rendre(); Banniere.Rendre(); Garde.Rendre(); return 0; }
             if (mode == "--verrou") { Verrou.Poser(a[1]).Wait(); return 0; }
             if (mode == "--apercu-icones") { Dessin.Png(Planche.Icones(a.Length > 2 ? int.Parse(a[2]) : 0), a[1]); W32.TerminateProcess(W32.GetCurrentProcess(), 0); }
             if (mode == "--apercu-symboles") { Dessin.Png(Planche.Tout(), a[1]); return 0; }
@@ -255,7 +255,7 @@ namespace GlowUp
 
             AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Journal.Noter("fatale", e.ExceptionObject); };
             var stop = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\GlowUpStop");
-            string[] ordres = { "launchpad", "recherche", "centre", "menu", "pile", "panne", "fenetres", "galerie", "widgets", "encoche", "ilot", "bureau", "apropos", "genie", "ranger", "capture", "liquid", "iphone", "doigts", "surprise" };
+            string[] ordres = { "launchpad", "recherche", "centre", "menu", "pile", "panne", "fenetres", "galerie", "widgets", "encoche", "ilot", "bureau", "apropos", "genie", "ranger", "capture", "liquid", "iphone", "doigts", "toucher", "surprise" };
             var signaux = Array.ConvertAll(ordres, o => new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\GlowUp-" + o));
             int no = Array.IndexOf(ordres, mode.TrimStart('-')); if (no >= 0) { signaux[no].Set(); return 0; }
             if (mode == "--quitter") { stop.Set(); return 0; }
