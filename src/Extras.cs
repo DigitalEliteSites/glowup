@@ -46,6 +46,12 @@ namespace GlowUp
         public static readonly FontFamily Texte = Police.Texte;
         public static readonly FontFamily Icones = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
+        // Les bulles d'aide : petites, sombres et arrondies, a la place du rectangle blanc de Windows.
+        public static void Bulles(Application a)
+        {
+            var b = new FrameworkElementFactory(typeof(Border)); b.SetValue(Border.CornerRadiusProperty, new CornerRadius(6)); b.SetValue(Border.BackgroundProperty, Dessin.B("#F22E2E36")); b.SetValue(Border.BorderBrushProperty, Dessin.B("#38FFFFFF")); b.SetValue(Border.BorderThicknessProperty, new Thickness(1)); b.SetValue(Border.PaddingProperty, new Thickness(8, 3, 8, 4)); b.SetValue(FrameworkElement.MaxWidthProperty, 280.0); b.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+            var s = new Style(typeof(ToolTip)); s.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(ToolTip)) { VisualTree = b })); s.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White)); s.Setters.Add(new Setter(Control.FontFamilyProperty, Texte)); s.Setters.Add(new Setter(Control.FontSizeProperty, 11.5)); s.Setters.Add(new Setter(ToolTip.HasDropShadowProperty, false)); s.Setters.Add(new Setter(TextOptions.TextFormattingModeProperty, TextFormattingMode.Display)); a.Resources[typeof(ToolTip)] = s;
+        }
         public static void Preparer(Window w, bool transparente)
         {
             w.WindowStyle = WindowStyle.None; w.ResizeMode = ResizeMode.NoResize; w.ShowInTaskbar = false; w.Topmost = true;
@@ -96,7 +102,7 @@ namespace GlowUp
     }
 
     // ---------- Catalogue des applis ----------
-    class Appli { public string Nom, Cle, Id, Chemin; public volatile ImageSource Icone; }
+    class Appli { public string Nom, Cle, Id, Chemin; public volatile ImageSource Icone; public int Habit; }
 
     static class Applis
     {
@@ -139,9 +145,22 @@ namespace GlowUp
                 if (!avant.TryGetValue(id, out a)) { a = new Appli { Nom = n, Cle = k, Id = id }; try { a.Chemin = i.ExtendedProperty("System.Link.TargetParsingPath") as string; } catch (Exception e) { Debug.WriteLine(e); } } l.Add(a);
             }
             l.Sort((x, y) => string.Compare(x.Nom, y.Nom, StringComparison.CurrentCultureIgnoreCase));
-            Liste = l; Prevenir(d); int c = 0;
-            foreach (var a in l) if (a.Icone == null) { a.Icone = IconeCache(a.Id); if (++c % 28 == 0) Prevenir(d); }
-            lu = DateTime.Now; Prevenir(d);
+            Liste = l; Prevenir(d); Garnir(l, d); lu = DateTime.Now; Retenir(l); var ancien = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones", "tuiles"); try { if (Directory.Exists(ancien)) Directory.Delete(ancien, true); } catch (IOException e) { Debug.WriteLine(e); } // cache des versions d'avant
+        }
+        static void Garnir(List<Appli> l, Dispatcher d)
+        {
+            int c = 0; foreach (var a in l) if (a.Icone == null || a.Habit != Habits.Version) { a.Habit = Habits.Version; a.Icone = IconeCache(a.Id, true) ?? a.Icone; if (++c % 28 == 0) Prevenir(d); } Prevenir(d);
+        }
+        // La liste est gardee d'une fois sur l'autre : Launchpad et la recherche sont prets tout de suite, et la lecture complete (trois secondes de travail) attend que Windows ait fini de demarrer.
+        static string Memoire { get { return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones", "liste.txt"); } }
+        static void Retenir(List<Appli> l)
+        {
+            try { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Memoire)); File.WriteAllLines(Memoire, l.Where(a => (a.Id + a.Nom).IndexOf('\t') < 0).Select(a => a.Id + "\t" + a.Nom + "\t" + a.Chemin)); } catch (IOException e) { Debug.WriteLine(e); } catch (UnauthorizedAccessException e) { Debug.WriteLine(e); }
+        }
+        public static bool Commencer(Dispatcher d)
+        {
+            List<Appli> l; try { if (!File.Exists(Memoire)) return false; l = File.ReadAllLines(Memoire).Select(x => x.Split('\t')).Where(x => x.Length == 3 && x[0].Length > 0 && x[1].Length > 0).Select(x => new Appli { Id = x[0], Nom = x[1], Cle = Norm(x[1]), Chemin = x[2].Length > 0 ? x[2] : null }).ToList(); } catch (IOException) { return false; }
+            if (l.Count == 0 || Interlocked.Exchange(ref enCours, 1) == 1) return false; Liste = l; var t = new Thread(delegate() { try { Garnir(l, d); } catch (Exception e) { Debug.WriteLine(e); } finally { enCours = 0; } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }; t.SetApartmentState(ApartmentState.STA); t.Start(); return true;
         }
         static void Prevenir(Dispatcher d) { if (d != null) d.BeginInvoke(new Action(delegate { if (Changement != null) Changement(); })); }
 
@@ -171,23 +190,37 @@ namespace GlowUp
             finally { Marshal.ReleaseComObject(f); }
         }
 
-        // Icones gardees dans le dossier « icones » (30 jours) : la lecture lente n'a lieu qu'une fois, pas a chaque demarrage.
-        public static ImageSource IconeCache(string id)
+        // Changement d'habit : celles qui sont deja pretes d'abord, d'un seul coup ; les autres sont fabriquees ensuite.
+        public static void Vetir()
         {
-            string nom; using (var h = System.Security.Cryptography.SHA1.Create()) nom = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(id))).Replace("-", "");
-            string d = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones", "tuiles"), f = System.IO.Path.Combine(d, nom + ".png");
+            if (LeDock.Moi != null) LeDock.Moi.Vetir(); var d = Application.Current == null ? null : Application.Current.Dispatcher; int v = Habits.Version; var t = new Thread(delegate()
+            {
+                try
+                {
+                    var l = Liste; var pretes = new List<KeyValuePair<Appli, ImageSource>>(); foreach (var a in l) { if (v != Habits.Version) return; var i = IconeCache(a.Id, false); if (i != null) pretes.Add(new KeyValuePair<Appli, ImageSource>(a, i)); }
+                    foreach (var p in pretes) { p.Key.Icone = p.Value; p.Key.Habit = v; } Prevenir(d); int c = 0; foreach (var a in l.Where(x => x.Habit != v).ToList()) { if (v != Habits.Version) return; a.Habit = v; a.Icone = IconeCache(a.Id, true) ?? a.Icone; if (++c % 12 == 0) Prevenir(d); } if (c > 0) Prevenir(d);
+                }
+                catch (Exception e) { Journal.Noter("habits", e); }
+            }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }; t.SetApartmentState(ApartmentState.STA); t.Start();
+        }
+
+        // Icones gardees dans « icones\clair » et « icones\sombre » (30 jours) : la lecture lente n'a lieu qu'une fois, pas a chaque demarrage.
+        public static BitmapSource IconeCache(string id) { return IconeCache(id, true); }
+        public static BitmapSource IconeCache(string id, bool creer)
+        {
+            BitmapSource i = Tuile.Maison(id); if (i != null) return i; string nom; using (var h = System.Security.Cryptography.SHA1.Create()) nom = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(id))).Replace("-", "") + ".png"; bool clair = Habits.Clair;
+            string racine = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones"), fc = System.IO.Path.Combine(racine, "clair", nom), fs = System.IO.Path.Combine(racine, "sombre", nom), f = clair ? fc : fs;
             try
             {
                 if (File.Exists(f) && (DateTime.Now - File.GetLastWriteTime(f)).TotalDays < 30)
                 {
-                    var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.CreateOptions = BitmapCreateOptions.IgnoreImageCache; b.UriSource = new Uri(f); b.EndInit(); b.Freeze(); return b;
+                    BitmapSource b; using (var s = new MemoryStream(File.ReadAllBytes(f))) b = new PngBitmapDecoder(s, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0]; b.Freeze(); return clair ? b : Habits.Finir(b);
                 }
             }
             catch (Exception e) { Debug.WriteLine(e); } // fichier abime : on relit l'icone d'origine
-            BitmapSource i = Tuile.Maison(id);
-            if (i == null) { i = IconeSure("shell:AppsFolder\\" + id, 128, 1500, ApartmentState.MTA) as BitmapSource; if (i != null) i = Tuile.Habiller(i); }
-            if (i != null) try { Directory.CreateDirectory(d); Dessin.Png(i, f); } catch (IOException e) { Debug.WriteLine(e); }
-            return i;
+            if (!creer) return null; i = IconeSure("shell:AppsFolder\\" + id, 128, 1500, ApartmentState.MTA) as BitmapSource; if (i == null) return null; BitmapSource jour = Tuile.Habiller(i, false), nuit = Tuile.Habiller(i, true);
+            try { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(fc)); Directory.CreateDirectory(System.IO.Path.GetDirectoryName(fs)); Dessin.Png(jour, fc); Dessin.Png(nuit, fs); } catch (IOException e) { Debug.WriteLine(e); }
+            return clair ? jour : Habits.Finir(nuit);
         }
 
         // Une icone qui ne repond pas (vu avec l'appli Camera) est abandonnee : elle ne bloque pas les suivantes.
@@ -265,86 +298,82 @@ namespace GlowUp
     }
 
     // ---------- Recherche facon Spotlight ----------
-    class Resultat { public string Titre, Detail, Glyphe; public ImageSource Icone; public Action Agir; public double Note; }
+    class Resultat { public string Titre, Detail, Glyphe, Genre = "Actions", Verbe, Signe, Couleur, Mots, Partie, Chemin; public ImageSource Icone; public Appli Appli; public Action Agir; public Func<bool?> Etat; public bool Reste; public double Note; }
 
-    class Spotlight : Window
+    partial class Spotlight : Window
     {
         static Spotlight ouvert;
         public static Action<string> Commande;
         readonly TextBox champ = Ui.Champ(22);
         readonly TextBlock indice = new TextBlock { Text = Tr._("Rechercher une appli, un fichier, un calcul…"), FontSize = 22, Foreground = Dessin.B("#70FFFFFF"), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
-        readonly StackPanel liste = new StackPanel { Margin = new Thickness(8, 0, 8, 8) }; readonly Canvas toile = new Canvas(); readonly Grid corps = new Grid(); readonly List<Plaque> ronds = new List<Plaque>(); Image verre; Zone zone; string verreDe;
+        readonly StackPanel liste = new StackPanel { Margin = new Thickness(8, 0, 8, 0) }; readonly Border trait = new Border { Height = 1, Background = Dessin.B("#24FFFFFF"), Margin = new Thickness(18, 0, 18, 7) }; readonly Canvas toile = new Canvas(); readonly Grid corps = new Grid(); readonly List<Plaque> ronds = new List<Plaque>(); Image verre; Zone zone; string verreDe;
         const double Large = 680, Tete = 56, Ligne = 40; const int M = Verre.Marge;
         readonly DispatcherTimer attente = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         List<Resultat> locaux = new List<Resultat>(), fichiers = new List<Resultat>(), affiches = new List<Resultat>();
         int sel, version; bool ferme;
 
-        public static void Basculer() { if (ouvert != null) { ouvert.Quitter(); return; } ouvert = new Spotlight(); Ui.Devant(ouvert); ouvert.champ.Focus(); }
+        public static void Basculer() { if (ouvert != null) { ouvert.Quitter(); return; } var m = Encoche.Moi; if (m != null && m.Tendue) return; if (m != null && m.Deplie && Barre.EncocheVisible) { m.Tendre(); return; } ouvert = new Spotlight(); Ui.Devant(ouvert); ouvert.champ.Focus(); }
 
         public Spotlight() : this(false) { }
         public Spotlight(bool apercu)
         {
-            Ui.Preparer(this, true); Title = "GlowUp - recherche"; Width = Large + 2 * M; Height = 560; Left = Math.Round((SystemParameters.PrimaryScreenWidth - Width) / 2); Top = Math.Round(SystemParameters.PrimaryScreenHeight * .19);
-            zone = apercu ? Verre.Papier((int)Left, (int)Top, (int)Width, (int)Height, 14) : Verre.Ecran((int)Left, (int)Top, (int)Width, (int)Height, 14); Canvas.SetLeft(corps, M); Canvas.SetTop(corps, M); toile.Children.Add(corps); Content = toile;
-            var tete = new Grid { Height = Tete, Margin = new Thickness(20, 0, 20, 0), VerticalAlignment = VerticalAlignment.Top };
-            tete.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) }); tete.ColumnDefinitions.Add(new ColumnDefinition()); indice.Text = Reglages.Texte("recherche", Tr._("Rechercher")); indice.TextTrimming = TextTrimming.CharacterEllipsis;
-            var loupe = new Sym("loupe", 23, Dessin.B("#D9FFFFFF")); loupe.HorizontalAlignment = HorizontalAlignment.Left; tete.Children.Add(loupe); Grid.SetColumn(champ, 1); Grid.SetColumn(indice, 1); tete.Children.Add(indice); tete.Children.Add(champ);
-            var pile = new StackPanel(); pile.Children.Add(tete); pile.Children.Add(new Border { Height = 1, Background = Dessin.B("#24FFFFFF"), Margin = new Thickness(18, 0, 18, 7) }); pile.Children.Add(liste); corps.Children.Add(pile);
-            string[] sg = { "grille", "dossier", "actions", "presse" }, ai = { Tr._("Applications"), Tr._("Fichiers"), Tr._("Centre de contrôle"), Tr._("Presse-papiers") }; var ac = new Action[] { Launchpad.Basculer, delegate { Barre.Ouvrir("explorer.exe"); }, Centre.Basculer, delegate { W32.ToucheWin(0x56); } };
-            for (int n = 0; n < 4; n++) { int k = n; var b = new Plaque(M + Large - (4 - n) * 66 + 10, M, Tete, Tete, Tete / 2); b.Cuire(zone, Left, Top, .30); b.Poser(new Border { Width = Tete, Height = Tete, Child = new Sym(sg[n], 24, Brushes.White), IsHitTestVisible = false }, 0, 0); b.ToolTip = ai[n]; b.Clic = delegate { Quitter(); ac[k](); }; toile.Children.Add(b); ronds.Add(b); } Habiller();
-            if (!apercu) { corps.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 120)); for (int n = 0; n < 4; n++) ronds[n].Entrer(40 + n * 35); }
+            Ui.Preparer(this, true); Title = "GlowUp - recherche"; ile = apercu ? Encoche.Choisie : Encoche.Ile && Barre.EncocheVisible; Rubriquer(); if (ile) Jaillir(apercu); else Etaler(apercu);
             champ.TextChanged += delegate { Chercher(); };
             attente.Tick += delegate { attente.Stop(); ChercherFichiers(); };
             PreviewKeyDown += Touche; Closing += delegate { ferme = true; }; Deactivated += delegate { Quitter(); };
             Closed += delegate { attente.Stop(); if (ouvert == this) ouvert = null; };
             Applis.Rafraichir(Dispatcher);
         }
-
-        // Repos : une pilule et quatre ronds. Pendant la frappe : un panneau large qui grandit avec les resultats.
-        void Habiller()
+        // Au milieu de l'ecran, tout en verre. Sortie de la Dynamic Island : voir IlotRecherche.cs.
+        void Etaler(bool apercu)
         {
-            bool tape = champ.Text.Length > 0; double l = tape ? Large : Large - 4 * 66, h = tape && affiches.Count > 0 ? Tete + 16 + affiches.Count * Ligne : Tete; string cle = l + "x" + h; corps.Width = l; corps.Height = h; liste.Visibility = h > Tete ? Visibility.Visible : Visibility.Hidden; ((StackPanel)liste.Parent).Children[1].Visibility = liste.Visibility;
-            foreach (var b in ronds) b.Visibility = tape ? Visibility.Collapsed : Visibility.Visible; if (cle == verreDe) return; verreDe = cle; if (verre != null) corps.Children.Remove(verre); verre = Verre.Plaque(Verre.Cuire(zone, Left + M, Top + M, l, h, 28, .34, .42)); corps.Children.Insert(0, verre);
+            Width = Large + 2 * M; Height = 560; Left = Math.Round((SystemParameters.PrimaryScreenWidth - Width) / 2); Top = Math.Round(SystemParameters.PrimaryScreenHeight * .19);
+            zone = apercu ? Verre.Papier((int)Left, (int)Top, (int)Width, (int)Height, 14) : Verre.Ecran((int)Left, (int)Top, (int)Width, (int)Height, 14); Canvas.SetLeft(corps, M); Canvas.SetTop(corps, M); toile.Children.Add(corps); Content = toile;
+            var tete = new Grid { Height = Tete, Margin = new Thickness(20, 0, 20, 0), VerticalAlignment = VerticalAlignment.Top };
+            tete.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) }); tete.ColumnDefinitions.Add(new ColumnDefinition()); Indiquer(); indice.TextTrimming = TextTrimming.CharacterEllipsis;
+            loupe = new Sym("loupe", 23, Dessin.B("#D9FFFFFF")); loupe.HorizontalAlignment = HorizontalAlignment.Left; tete.Children.Add(loupe); Grid.SetColumn(champ, 1); Grid.SetColumn(indice, 1); tete.Children.Add(indice); tete.Children.Add(champ);
+            var pile = new StackPanel(); pile.Children.Add(tete); pile.Children.Add(trait); jetons.Margin = new Thickness(0, 0, 0, 12); pile.Children.Add(jetons); pile.Children.Add(rouleau); corps.Children.Add(pile);
+            for (int n = 0; n < 4; n++) { int k = n; var b = new Plaque(M + Large - (4 - n) * 66 + 10, M, Tete, Tete, Tete / 2); b.Cuire(zone, Left, Top, .30); b.Poser(new Border { Width = Tete, Height = Tete, Child = new Sym(SignesRub[n], 24, Brushes.White), IsHitTestVisible = false }, 0, 0); b.ToolTip = Tr._(NomsRub[n]); b.Clic = delegate { Choisir(k); }; toile.Children.Add(b); ronds.Add(b); } Habiller();
+            if (!apercu) { corps.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 120)); for (int n = 0; n < 4; n++) ronds[n].Entrer(40 + n * 35); }
         }
 
-        void Quitter() { if (ferme) return; ferme = true; Close(); }
+        // Repos : une pilule et quatre ronds. Pendant la frappe ou dans une rubrique : un panneau large, haut comme ce qu'il montre.
+        void Habiller()
+        {
+            bool plein = champ.Text.Length > 0 || rub >= 0; total = Emplir(Large - 16); double vu = Math.Min(Voir, total), l = plein ? Large : Large - 4 * 66, h = plein ? Tete + 46 + vu + (total > Voir ? 0 : 8) : Tete; string cle = l + "x" + h; corps.Width = l; corps.Height = h; rouleau.Height = vu; trait.Visibility = jetons.Visibility = rouleau.Visibility = plein ? Visibility.Visible : Visibility.Hidden;
+            foreach (var b in ronds) b.Visibility = plein ? Visibility.Collapsed : Visibility.Visible; Viser(true); if (neuf) Poindre(); if (cle == verreDe) return; verreDe = cle; if (verre != null) corps.Children.Remove(verre); verre = Verre.Plaque(Verre.Cuire(zone, Left + M, Top + M, l, h, 28, .34, .42)); corps.Children.Insert(0, verre); rouleau.Clip = new RectangleGeometry(new Rect(0, -40, Large, vu + 40 + (total > Voir ? 0 : 8)), 28, 28);
+        }
+
+        void Quitter() { Quitter(null); }
+        void Quitter(Action apres) { if (ferme) return; ferme = true; if (ile) { Rentrer(apres); return; } Close(); if (apres != null) apres(); }
 
         void Touche(object o, KeyEventArgs e)
         {
-            if (e.Key == Key.Escape) { if (champ.Text.Length > 0) champ.Clear(); else Quitter(); }
-            else if (e.Key == Key.Down && affiches.Count > 0) { sel = (sel + 1) % affiches.Count; Surligner(); }
-            else if (e.Key == Key.Up && affiches.Count > 0) { sel = (sel + affiches.Count - 1) % affiches.Count; Surligner(); }
+            if (Clavier(e)) { }
+            else if (e.Key == Key.Escape) { if (champ.Text.Length > 0) champ.Clear(); else Quitter(); }
+            else if (e.Key == Key.Down && affiches.Count > 0) { sel = (sel + 1) % affiches.Count; Viser(true); }
+            else if (e.Key == Key.Up && affiches.Count > 0) { sel = (sel + affiches.Count - 1) % affiches.Count; Viser(true); }
             else if (e.Key == Key.Enter && affiches.Count > 0) Agir(affiches[sel]);
+            else if (e.Key == Key.Tab && ile) Completer();
             else return;
             e.Handled = true;
         }
 
         void Agir(Resultat r)
         {
-            Quitter();
-            try { r.Agir(); } catch (Exception e) { MessageBox.Show(Tr._("Impossible d’ouvrir « ") + r.Titre + " ».\n" + e.Message, "GlowUp"); }
+            if (r.Reste) { try { r.Agir(); } catch (Exception e) { Journal.Noter("action", e); } Relire(); champ.Focus(); return; } // un interrupteur : la recherche reste ouverte
+            Quitter(delegate { try { r.Agir(); } catch (Exception e) { MessageBox.Show(Tr._("Impossible d’ouvrir « ") + r.Titre + " ».\n" + e.Message, "GlowUp"); } });
         }
 
         static Resultat Action(string t, string d, string g, Action a) { return new Resultat { Titre = t, Detail = d, Glyphe = g, Agir = a }; }
         static void Ouvrir(string f) { Process.Start(new ProcessStartInfo(f) { UseShellExecute = true }); }
 
-        static IEnumerable<Resultat> Actions()
-        {
-            yield return Action(Tr._("Launchpad"), "GlowUp", "\uE80A", delegate { Commande("launchpad"); });
-            yield return Action(Tr._("Verrouiller l’écran"), Tr._("Action"), "\uE72E", delegate { W32.LockWorkStation(); });
-            yield return Action(Tr._("Réglages"), "Windows", "\uE713", delegate { Ouvrir("ms-settings:"); });
-            yield return Action(Tr._("Capture d’écran"), Tr._("Action"), "\uE722", delegate { Ouvrir("ms-screenclip:"); });
-            yield return Action(Tr._("Téléchargements"), Tr._("Dossier"), "\uE896", delegate { Ouvrir(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")); });
-            yield return Action(Tr._("Documents"), Tr._("Dossier"), "\uE8B7", delegate { Ouvrir(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)); });
-            yield return Action(Tr._("Corbeille"), Tr._("Dossier"), "\uE74D", delegate { Process.Start("explorer.exe", "shell:RecycleBinFolder"); });
-        }
-
         void Chercher()
         {
             string brut = champ.Text.Trim(), q = Applis.Norm(brut); version++; attente.Stop();
             indice.Visibility = champ.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            locaux = Locaux(brut, q); fichiers = new List<Resultat>(); sel = 0; Afficher();
-            if (q.Length >= 2) attente.Start();
+            bool f = q.Length >= 2 && (rub < 0 || rub == Fich); locaux = rub >= 0 ? Contenu(q) : Locaux(brut, q); fichiers = f ? fichiers.Where(x => Contient(Applis.Norm(x.Titre), q)).ToList() : new List<Resultat>(); sel = 0; Remonter(); Afficher();
+            if (f) attente.Start();
         }
 
         static List<Resultat> Locaux(string brut, string q)
@@ -353,22 +382,22 @@ namespace GlowUp
             if (Calcul.Essayer(q, out v))
             {
                 string t = Math.Round(v, 10).ToString("#,0.##########", Tr.C);
-                r.Add(new Resultat { Titre = "= " + t, Detail = Tr._("Entrée pour copier"), Glyphe = "\uE8EF", Note = 200, Agir = delegate { Clipboard.SetText(Math.Round(v, 10).ToString(Tr.C)); } });
+                r.Add(new Resultat { Titre = "= " + t, Detail = Tr._("Entrée pour copier"), Glyphe = "\uE8EF", Verbe = Tr._("Copier"), Note = 200, Agir = delegate { Clipboard.SetText(Math.Round(v, 10).ToString(Tr.C)); } });
             }
             foreach (var x in Applis.Liste)
             {
-                var a = x; double n = Applis.Note(a, q); if (n > 0) r.Add(new Resultat { Titre = a.Nom, Detail = Tr._("Application"), Icone = a.Icone, Glyphe = "\uECAA", Note = n, Agir = delegate { Applis.Lancer(a); } });
+                double n = Applis.Note(x, q); if (n > 0) { var a = DeAppli(x); a.Note = n; r.Add(a); }
             }
-            foreach (var x in Actions()) { x.Note = Applis.Note(new Appli { Cle = Applis.Norm(x.Titre) }, q) - 1; if (x.Note > 0) r.Add(x); }
+            foreach (var x in Actions()) { x.Note = Noter(x, q) - 1; x.Partie = null; if (x.Note > 0) r.Add(x); } r.AddRange(Comprendre(q)); r.AddRange(Proposer(q));
             r = r.OrderByDescending(x => x.Note).Take(6).ToList();
-            r.Add(Action(Tr._("Rechercher « ") + brut + Tr._(" » sur le Web"), Tr._("Navigateur"), "\uE774", delegate { Ouvrir("https://www.google.com/search?q=" + Uri.EscapeDataString(brut)); }));
+            var web = Action(Tr._("Rechercher « ") + brut + Tr._(" » sur le Web"), Tr._("Navigateur"), "\uE774", delegate { Ouvrir("https://www.google.com/search?q=" + Uri.EscapeDataString(brut)); }); web.Genre = "Web"; web.Verbe = Tr._("Rechercher sur le Web"); r.Add(web);
             return r;
         }
 
         void ChercherFichiers()
         {
-            int v = version; string q = champ.Text;
-            Task.Run(delegate { return Indexes(q); }).ContinueWith(t =>
+            int v = version, n = rub == Fich ? 40 : 5; string q = champ.Text;
+            Task.Run(delegate { return Indexes(q, n); }).ContinueWith(t =>
             {
                 if (v != version || ferme || t.IsFaulted) return;
                 fichiers = t.Result; Afficher();
@@ -376,22 +405,25 @@ namespace GlowUp
         }
 
         // Interroge l'index de recherche local de Windows. Rien ne sort du PC.
-        public static List<Resultat> Indexes(string q)
+        public static List<Resultat> Indexes(string q, int combien)
+        {
+            var mots = Regex.Replace(q, @"[^\p{L}\p{N}]", " ").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (mots.Length == 0) return new List<Resultat>(); Func<string, string> mot = m => "CONTAINS(System.FileName, '\"" + m + "*\"')"; var r = Interroger(string.Join(" AND ", mots.Select(mot)), combien, combien, f => true);
+            // Un nom entier (« devis-R5.final.pdf ») n'est pas toujours decoupe de la meme facon dans l'index : son plus long mot le retrouve.
+            if (r.Count == 0 && mots.Length > 1) r = Interroger(mot(mots.OrderByDescending(m => m.Length).First()), 80, combien, f => f.IndexOf(q.Trim(), StringComparison.CurrentCultureIgnoreCase) >= 0); return r;
+        }
+        static List<Resultat> Interroger(string cond, int combien, int max, Func<string, bool> garde)
         {
             var r = new List<Resultat>();
-            var mots = Regex.Replace(q, @"[^\p{L}\p{N}]", " ").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (mots.Length == 0) return r;
-            string cond = string.Join(" AND ", mots.Select(m => "CONTAINS(System.FileName, '\"" + m + "*\"')"));
             using (var c = new OleDbConnection("Provider=Search.CollatorDSO;Extended Properties='Application=Windows'"))
             {
                 c.Open();
-                using (var k = new OleDbCommand("SELECT TOP 5 System.ItemUrl FROM SystemIndex WHERE scope='file:' AND " + cond + " ORDER BY System.DateModified DESC", c))
+                using (var k = new OleDbCommand("SELECT TOP " + combien + " System.ItemUrl FROM SystemIndex WHERE scope='file:' AND " + cond + " ORDER BY System.DateModified DESC", c))
                 using (var l = k.ExecuteReader())
-                    while (l.Read())
+                    while (r.Count < max && l.Read())
                     {
                         string f = Convert.ToString(l[0]); if (!f.StartsWith("file:")) continue;
-                        f = f.Substring(5).Replace('/', '\\'); string dossier = System.IO.Path.GetDirectoryName(f);
-                        r.Add(new Resultat { Titre = System.IO.Path.GetFileName(f), Detail = System.IO.Path.GetFileName(dossier), Icone = Applis.IconeSure(f, 32, 800, ApartmentState.MTA), Glyphe = "\uE7C3", Agir = delegate { Ouvrir(f); } });
+                        f = f.Substring(5).Replace('/', '\\'); if (!garde(System.IO.Path.GetFileName(f))) continue; r.Add(DeFichier(f, System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(f))));
                     }
             }
             return r;
@@ -399,26 +431,12 @@ namespace GlowUp
 
         void Afficher()
         {
-            affiches = locaux.Take(Math.Max(0, locaux.Count - 1)).Concat(fichiers).Concat(locaux.Skip(Math.Max(0, locaux.Count - 1))).ToList();
-            sel = Math.Min(sel, Math.Max(0, affiches.Count - 1)); liste.Children.Clear();
-            foreach (var x in affiches)
-            {
-                var r = x; var g = new Grid();
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                FrameworkElement ic = r.Icone != null ? (FrameworkElement)new Image { Source = r.Icone, Width = 28, Height = 28 } : Ui.Glyphe(r.Glyphe, 18); ic.HorizontalAlignment = HorizontalAlignment.Left; g.Children.Add(ic);
-                var t = new TextBlock { Text = r.Titre, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(t, 1); g.Children.Add(t);
-                var d = new TextBlock { Text = r.Detail, FontSize = 12, Opacity = .6, MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(d, 2); g.Children.Add(d);
-                var b = new Border { Child = g, Height = Ligne, CornerRadius = new CornerRadius(13), Padding = new Thickness(12, 0, 14, 0), Background = Brushes.Transparent };
-                b.MouseMove += delegate { int i = liste.Children.IndexOf(b); if (i != sel) { sel = i; Surligner(); } }; b.MouseLeftButtonUp += delegate { Agir(r); };
-                RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality); liste.Children.Add(b);
-            }
-            Surligner(); Habiller();
+            affiches = rub >= 0 ? locaux.Concat(fichiers.Where(f => !locaux.Any(x => string.Equals(x.Chemin, f.Chemin, StringComparison.OrdinalIgnoreCase)))).ToList() : locaux.Take(Math.Max(0, locaux.Count - 1)).Concat(fichiers).Concat(locaux.Skip(Math.Max(0, locaux.Count - 1))).ToList(); if (ile) Garnir(); else Habiller();
         }
-        void Surligner() { for (int i = 0; i < liste.Children.Count; i++) ((Border)liste.Children[i]).Background = i == sel ? Dessin.B("#40FFFFFF") : Brushes.Transparent; }
 
-        public BitmapSource Apercu(string q)
+        public BitmapSource Apercu(string q, int r)
         {
-            champ.Text = q; attente.Stop(); if (q.Length > 0) fichiers = Indexes(q); Afficher(); Content = null; toile.Margin = new Thickness(Left, Top, 0, 0); var g = Fenetre(); g.Children.Add(toile); return Dessin.Rendu(g, 1366, 768);
+            Exemples(); rub = r; PeindreJetons(); Indiquer(); champ.Text = q; Chercher(); attente.Stop(); if (ile) { toile.Measure(new Size(Width, Height)); toile.Arrange(new Rect(0, 0, Width, Height)); Viser(false); } liste.BeginAnimation(OpacityProperty, null); liste.RenderTransform = null; Content = null; toile.Margin = new Thickness(Left, Top, 0, 0); var g = Fenetre(); g.Children.Add(toile); return Dessin.Rendu(g, 1366, 768);
         }
         public static Grid Fenetre() { var g = new Grid(); TextElement.SetForeground(g, Brushes.White); TextElement.SetFontFamily(g, Ui.Texte); g.Children.Add(new Image { Source = Dessin.ImageFond(1366), Stretch = Stretch.UniformToFill }); return g; }
     }
@@ -427,7 +445,7 @@ namespace GlowUp
     class Launchpad : Window
     {
         const int Col = 7, Lig = 4;
-        static Launchpad ouvert; static ImageSource flou; static string flouDe;
+        static Launchpad ouvert; public static bool Ouvert { get { return ouvert != null; } } static ImageSource flou; static string flouDe;
         readonly double L = SystemParameters.PrimaryScreenWidth, H = SystemParameters.PrimaryScreenHeight;
         readonly Grid racine = new Grid(), contenu = new Grid();
         readonly StackPanel pages = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left }, points = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -436,12 +454,12 @@ namespace GlowUp
         readonly Dictionary<Appli, Image> images = new Dictionary<Appli, Image>();
         List<Appli> filtrees = new List<Appli>(); int page, nb; bool ferme; DateTime molette;
 
-        public static void Basculer() { if (ouvert != null) { ouvert.Quitter(null); return; } ouvert = new Launchpad(); Ui.Devant(ouvert); ouvert.champ.Focus(); ouvert.Entrer(); }
+        public static void Basculer() { if (ouvert != null) { ouvert.Quitter(null); return; } ouvert = new Launchpad(); Ui.Devant(ouvert); Barre.Couronner(); ouvert.champ.Focus(); ouvert.Entrer(); }
 
         public Launchpad()
         {
             Ui.Preparer(this, false); Title = "GlowUp - Launchpad"; Left = 0; Top = 0; Width = L; Height = H;
-            racine.Children.Add(new Image { Source = Flou(), Stretch = Stretch.Fill }); racine.Children.Add(new Rectangle { Fill = Dessin.B("#4D080A1C") });
+            racine.Children.Add(new Image { Source = Flou(), Stretch = Stretch.Fill }); racine.Children.Add(new Rectangle { Fill = Dessin.B(Habits.Nuit ? "#8C07080F" : "#4D080A1C") });
             contenu.RowDefinitions.Add(new RowDefinition { Height = new GridLength(96) }); contenu.RowDefinitions.Add(new RowDefinition()); contenu.RowDefinitions.Add(new RowDefinition { Height = new GridLength(64) });
 
             var indice = new TextBlock { Text = Tr._("Rechercher"), FontSize = 14, Opacity = .55, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center };
@@ -462,7 +480,7 @@ namespace GlowUp
         static ImageSource Flou()
         {
             if (flou != null && flouDe == Dessin.CheminFond) return flou;
-            var i = new Image { Source = Dessin.ImageFond(342), Stretch = Stretch.Fill, Width = 402, Height = 252, Margin = new Thickness(-30), Effect = new BlurEffect { Radius = 26, KernelType = KernelType.Gaussian } };
+            var i = new Image { Source = Dessin.ImageFond((int)SystemParameters.PrimaryScreenWidth), Stretch = Stretch.Fill, Width = 402, Height = 252, Margin = new Thickness(-30), Effect = new BlurEffect { Radius = 26, KernelType = KernelType.Gaussian } };
             var g = new Grid { ClipToBounds = true }; g.Children.Add(i); var r = Dessin.Rendu(g, 342, 192); r.Freeze(); flouDe = Dessin.CheminFond; return flou = r;
         }
 
@@ -499,7 +517,7 @@ namespace GlowUp
         void Actualiser()
         {
             if (Applis.Liste.Count != vus) { Remplir(); return; }
-            foreach (var k in images) if (k.Value.Source == null) k.Value.Source = k.Key.Icone;
+            foreach (var k in images) if (k.Key.Icone != null && k.Value.Source != k.Key.Icone) k.Value.Source = k.Key.Icone;
         }
 
         void Remplir()
@@ -520,11 +538,11 @@ namespace GlowUp
 
         FrameworkElement Case(Appli a)
         {
-            var im = new Image { Width = 64, Height = 64, Source = a.Icone, RenderTransformOrigin = new Point(.5, .5) }; var z = new ScaleTransform(1, 1); im.RenderTransform = z; images[a] = im;
-            var t = new TextBlock { Text = a.Nom, FontSize = 12.5, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 9, 0, 0), MaxWidth = 128 };
-            var s = new StackPanel { Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Width = 132 }; s.Children.Add(im); s.Children.Add(t);
+            var im = new Image { Width = 78, Height = 78, Source = a.Icone, RenderTransformOrigin = new Point(.5, .5) }; var z = new ScaleTransform(1, 1); im.RenderTransform = z; images[a] = im; RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality);
+            var t = new TextBlock { Text = a.Nom, FontSize = 12.5, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0), MaxWidth = 132 };
+            var s = new StackPanel { Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Width = 136 }; s.Children.Add(im); s.MouseLeftButtonDown += delegate { im.Opacity = .6; }; s.Children.Add(t);
             s.MouseEnter += delegate { z.BeginAnimation(ScaleTransform.ScaleXProperty, Ui.Anim(1, 1.12, 130)); z.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(1, 1.12, 130)); };
-            s.MouseLeave += delegate { z.BeginAnimation(ScaleTransform.ScaleXProperty, Ui.Anim(1.12, 1, 130)); z.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(1.12, 1, 130)); };
+            s.MouseLeave += delegate { im.Opacity = 1; z.BeginAnimation(ScaleTransform.ScaleXProperty, Ui.Anim(1.12, 1, 130)); z.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(1.12, 1, 130)); };
             s.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Quitter(a); };
             return s;
         }
@@ -539,13 +557,17 @@ namespace GlowUp
         [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), ComImport]
         interface IEnumerateur { int a(); [PreserveSig] int GetDefaultAudioEndpoint(int flux, int role, out IPeripherique p); }
         [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), ComImport]
-        interface IPeripherique { [PreserveSig] int Activate(ref Guid i, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+        interface IPeripherique { [PreserveSig] int Activate(ref Guid i, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int OpenPropertyStore(int acces, out IFiche f); }
+        [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), ComImport]
+        interface IFiche { int a(); int b(); [PreserveSig] int GetValue(ref CLE k, out VALEUR v); }
+        [StructLayout(LayoutKind.Sequential, Pack = 4)] struct CLE { public Guid Id; public int N; }
+        [StructLayout(LayoutKind.Sequential)] struct VALEUR { public ushort Vt, a, b, c; public IntPtr V, W; }
         [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), ComImport]
         interface IVolume
         {
             int a(); int b(); int c(); int d();
             [PreserveSig] int SetMasterVolumeLevelScalar(float v, IntPtr ctx); int e(); [PreserveSig] int GetMasterVolumeLevelScalar(out float v);
-            int f(); int g(); int h(); int i(); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, IntPtr ctx);
+            int f(); int g(); int h(); int i(); [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, IntPtr ctx); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m);
         }
         static IVolume Sortie()
         {
@@ -557,6 +579,22 @@ namespace GlowUp
         {
             get { var s = Sortie(); float v; return s != null && s.GetMasterVolumeLevelScalar(out v) == 0 ? v : -1; }
             set { var s = Sortie(); if (s == null) return; s.SetMasterVolumeLevelScalar((float)Math.Max(0, Math.Min(1, value)), IntPtr.Zero); if (value > 0) s.SetMute(false, IntPtr.Zero); }
+        }
+
+        public static bool Muet
+        {
+            get { var s = Sortie(); bool m; return s != null && s.GetMute(out m) == 0 && m; }
+            set { var s = Sortie(); if (s != null) s.SetMute(value, IntPtr.Zero); }
+        }
+        // Le son sort-il par un casque ou des ecouteurs ? (PKEY_AudioEndpoint_FormFactor : 3 = casque, 5 = casque avec micro). Garde trois secondes.
+        static bool casque; static DateTime casqueLu;
+        public static bool Casque
+        {
+            get
+            {
+                if ((DateTime.Now - casqueLu).TotalSeconds < 3) return casque; casqueLu = DateTime.Now; IPeripherique p; IFiche f; VALEUR v; var k = new CLE { Id = new Guid("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"), N = 0 };
+                casque = ((IEnumerateur)new Enumerateur()).GetDefaultAudioEndpoint(0, 1, out p) == 0 && p.OpenPropertyStore(0, out f) == 0 && f.GetValue(ref k, out v) == 0 && v.Vt == 19 && ((v.V.ToInt64() & 0xFF) == 3 || (v.V.ToInt64() & 0xFF) == 5); return casque;
+            }
         }
 
         public static double LireLuminosite()
@@ -584,13 +622,13 @@ namespace GlowUp
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
-        const string Theme = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        public static string Cle = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
         public static bool Sombre
         {
-            get { using (var k = Registry.CurrentUser.OpenSubKey(Theme)) return k == null || Convert.ToInt32(k.GetValue("AppsUseLightTheme", 1)) == 0; }
+            get { using (var k = Registry.CurrentUser.OpenSubKey(Cle)) return k == null || Convert.ToInt32(k.GetValue("AppsUseLightTheme", 1)) == 0; }
             set
             {
-                using (var k = Registry.CurrentUser.CreateSubKey(Theme)) { k.SetValue("AppsUseLightTheme", value ? 0 : 1, RegistryValueKind.DWord); k.SetValue("SystemUsesLightTheme", value ? 0 : 1, RegistryValueKind.DWord); }
+                using (var k = Registry.CurrentUser.CreateSubKey(Cle)) { k.SetValue("AppsUseLightTheme", value ? 0 : 1, RegistryValueKind.DWord); k.SetValue("SystemUsesLightTheme", value ? 0 : 1, RegistryValueKind.DWord); }
                 Task.Run(delegate { IntPtr r; SendMessageTimeout(new IntPtr(0xFFFF), 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 500, out r); });
             }
         }
@@ -616,11 +654,12 @@ namespace GlowUp
             {
                 var cas = new Dictionary<string, double> { { "2+3*4", 14 }, { "(2+3)*4", 20 }, { "-2^2", -4 }, { "2^3^2", 512 }, { "100+10%", 110 }, { "200-25%", 150 }, { "200*15%", 30 }, { "1,5x2", 3 }, { "10/4", 2.5 }, { "7-2-1", 4 } };
                 foreach (var c in cas) { double r; bool ok = Calcul.Essayer(c.Key, out r) && Math.Abs(r - c.Value) < 1e-9; w.WriteLine((ok ? "ok    " : "ECHEC ") + c.Key + " = " + r); }
-                foreach (var n in new[] { "2026", "1/0", "3+", "(2", "photoshop" }) { double r; w.WriteLine((Calcul.Essayer(n, out r) ? "ECHEC " : "ok    ") + "refuse : " + n); }
+                Main.Essayer((q, ok) => w.WriteLine((ok ? "ok    " : "ECHEC ") + q)); foreach (var n in new[] { "2026", "1/0", "3+", "(2", "photoshop" }) { double r; w.WriteLine((Calcul.Essayer(n, out r) ? "ECHEC " : "ok    ") + "refuse : " + n); }
                 double v = Materiel.Volume, cible = v > .5 ? v - .1 : v + .1; Materiel.Volume = cible; double lu = Materiel.Volume; Materiel.Volume = v;
                 w.WriteLine((Math.Abs(lu - cible) < .02 && Math.Abs(Materiel.Volume - v) < .02 ? "ok    " : "ECHEC ") + "volume " + v.ToString("P0") + " -> " + lu.ToString("P0") + " -> " + Materiel.Volume.ToString("P0"));
                 double l = Materiel.LireLuminosite(), cl = l > .5 ? l - .1 : l + .1; Materiel.Luminosite(cl); Thread.Sleep(1500); double ll = Materiel.LireLuminosite(); Materiel.Luminosite(l); Thread.Sleep(1500); double lf = Materiel.LireLuminosite();
                 w.WriteLine((Math.Abs(ll - cl) < .02 && Math.Abs(lf - l) < .02 ? "ok    " : "ECHEC ") + "luminosite " + l.ToString("P0") + " -> " + ll.ToString("P0") + " -> " + lf.ToString("P0"));
+                string s = Bt.Verifier(); w.WriteLine((s == Tr._("Souris") + ", G102 LIGHTSYNC" ? "ok    " : "ECHEC ") + "souris branchees : " + s + " ; ici : " + Bt.Presentes);
                 w.WriteLine("FIN");
             }
         }

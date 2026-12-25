@@ -25,25 +25,44 @@ namespace GlowUp
 
     class Expose : Window
     {
-        class Vue { public IntPtr H, T; public Rect De, A; public string Nom; public Border Anneau; public FrameworkElement Mot; }
+        class Vue { public IntPtr H, T, P; public Calque C; public Pastilles Dessin; public Rect De, A; public string Nom; public Border Anneau; public FrameworkElement Mot; }
         static Expose ouvert; static DateTime clos; public static bool Ouvert { get { return ouvert != null; } }
         public static bool Visibles() { return LeDock.Fenetres().Any(h => { if (W32.IsIconic(h)) return false; var c = W32.Cadre(h); return c.R - c.L > 60 && c.B - c.T > 40; }); } // une fenetre couvre-t-elle le bureau ?
-        public static void Basculer()
+        public static void Basculer() { if (ouvert != null) { ouvert.Fermer(null); return; } if ((DateTime.Now - clos).TotalMilliseconds < 350) return; Ouvrir(false, false); }
+        static void Ouvrir(bool app, bool main)
         {
-            if (ouvert != null) { ouvert.Fermer(null); return; } if ((DateTime.Now - clos).TotalMilliseconds < 350) return; double le = SystemParameters.PrimaryScreenWidth, he = SystemParameters.PrimaryScreenHeight;
-            var l = LeDock.Fenetres().Where(h => !W32.IsIconic(h)).Select(h => { var c = W32.Cadre(h); return new Vue { H = h, Nom = W32.Titre(h), De = new Rect(c.L, c.T, Math.Max(1, c.R - c.L), Math.Max(1, c.B - c.T)) }; }).Where(v => v.De.Width > 60 && v.De.Height > 40 && v.De.IntersectsWith(new Rect(0, 0, le, he))).ToList();
-            ouvert = new Expose(l); Ui.Devant(ouvert); Barre.Dessus(); if (LeDock.Moi != null) LeDock.Moi.Montrer();
+            double le = SystemParameters.PrimaryScreenWidth, he = SystemParameters.PrimaryScreenHeight;
+            string qui = app ? Programme(W32.GetForegroundWindow()) : null; var l = LeDock.Fenetres().Where(h => !W32.IsIconic(h) && (qui == null || Programme(h) == qui)).Select(h => { var c = W32.Cadre(h); return new Vue { H = h, Nom = W32.Titre(h), De = new Rect(c.L, c.T, Math.Max(1, c.R - c.L), Math.Max(1, c.B - c.T)) }; }).Where(v => v.De.Width > 60 && v.De.Height > 40 && v.De.IntersectsWith(new Rect(0, 0, le, he))).ToList();
+            ouvert = new Expose(l) { mene = main, suivi = main, vers = true }; Ui.Devant(ouvert); Barre.Dessus(); if (LeDock.Moi != null) LeDock.Moi.Montrer();
         }
 
-        readonly List<Vue> vues; readonly Canvas plan = new Canvas(); readonly Rectangle voile = new Rectangle { Fill = Dessin.B("#66080A18"), Opacity = 0 }; IntPtr h; readonly IntPtr avant = W32.GetForegroundWindow(); DateTime t0; bool ferme, fini; double depart, arrivee, etat; Vue sel, choisie; const int Duree = 300;
+        static string Programme(IntPtr h) { uint pid; W32.GetWindowThreadProcessId(h, out pid); return W32.CheminProcessus(pid) ?? ""; }
+
+        // ---------- mene par les doigts (Doigts.cs) ----------
+        static double avance; bool mene, suivi, vers; public static void Avancer(double p) { System.Threading.Volatile.Write(ref avance, p); } // depuis le fil du pave ; lu a chaque image
+        public static void Suivre(bool haut)
+        {
+            Avancer(0); if (ouvert == null) { Ouvrir(!haut, true); return; } if (haut || ouvert.ferme || ouvert.suivi) return; ouvert.Survoler(null); ouvert.suivi = true; ouvert.vers = false; ouvert.voile.BeginAnimation(OpacityProperty, null); ouvert.voile.Opacity = ouvert.etat; CompositionTarget.Rendering -= ouvert.Image; CompositionTarget.Rendering += ouvert.Image;
+        }
+        public static void Lacher(bool ok)
+        {
+            var e = ouvert; if (e == null || !e.suivi) return; e.suivi = false; if (e.ferme) return; if (ok == e.vers) { e.voile.BeginAnimation(OpacityProperty, Ui.Anim(e.etat, 1, 200)); e.Aller(1); } else e.Fermer(null);
+        }
+
+        readonly List<Vue> vues; readonly Canvas plan = new Canvas(); readonly Rectangle voile = new Rectangle { Fill = Dessin.B("#66080A18"), Opacity = 0 }; IntPtr h; readonly IntPtr avant = W32.GetForegroundWindow(); DateTime t0; bool ferme, fini; double depart, arrivee, etat; Vue sel, choisie; const int Duree = 300; double duree = Duree;
 
         Expose(List<Vue> l)
         {
             vues = l; Ui.Preparer(this, false); Title = "GlowUp - toutes les fenêtres"; Left = 0; Top = 0; Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight; var g = new Grid(); TextElement.SetFontFamily(g, Police.Texte); TextOptions.SetTextFormattingMode(g, TextFormattingMode.Display);
             g.Children.Add(new Image { Source = Dessin.ImageFond((int)Width), Stretch = Stretch.UniformToFill }); g.Children.Add(voile); g.Children.Add(plan); Content = g; Disposer(vues, Width, Height); foreach (var v in vues) Habiller(v); if (vues.Count == 0) { var m = Pastille(Tr._("Aucune fenêtre ouverte")); m.Measure(new Size(500, 60)); Canvas.SetLeft(m, (Width - m.DesiredSize.Width) / 2); Canvas.SetTop(m, Height / 2 - 20); plan.Children.Add(m); }
-            SourceInitialized += delegate { h = new WindowInteropHelper(this).Handle; int un = 1; W32.DwmSetWindowAttribute(h, 3, ref un, 4); W32.DwmSetWindowAttribute(h, 33, ref un, 4); for (int i = vues.Count - 1; i >= 0; i--) W32.DwmRegisterThumbnail(h, vues[i].H, out vues[i].T); Placer(0); };
-            Loaded += delegate { Aller(1); voile.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, Duree)); }; MouseMove += delegate(object o, MouseEventArgs e) { Survoler(Sous(e.GetPosition(plan))); };
-            MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { Fermer(Sous(e.GetPosition(plan))); }; KeyDown += Touche; Deactivated += delegate { if (!ferme) Fermer(null); }; Closed += delegate { CompositionTarget.Rendering -= Image; foreach (var v in vues) if (v.T != IntPtr.Zero) W32.DwmUnregisterThumbnail(v.T); if (ouvert == this) ouvert = null; clos = DateTime.Now; };
+            SourceInitialized += delegate { h = new WindowInteropHelper(this).Handle; int un = 1; W32.DwmSetWindowAttribute(h, 3, ref un, 4); W32.DwmSetWindowAttribute(h, 33, ref un, 4); for (int i = vues.Count - 1; i >= 0; i--) { W32.DwmRegisterThumbnail(h, vues[i].H, out vues[i].T); Coller(vues[i]); } Placer(0); var sans = vues.Where(v => v.C == null).ToList(); if (sans.Count > 0) Fenetres.Etudier(sans.Select(v => v.H).ToList(), delegate { if (fini || ouvert != this) return; foreach (var v in sans) Coller(v); Placer(etat); }); };
+            Loaded += delegate { if (mene) { if (suivi) { CompositionTarget.Rendering -= Image; CompositionTarget.Rendering += Image; } return; } Aller(1); voile.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, Duree)); }; MouseMove += delegate(object o, MouseEventArgs e) { Survoler(Sous(e.GetPosition(plan))); };
+            MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { Fermer(Sous(e.GetPosition(plan))); }; KeyDown += Touche; Deactivated += delegate { if (!ferme) Fermer(null); }; Closed += delegate { CompositionTarget.Rendering -= Image; foreach (var v in vues) { if (v.T != IntPtr.Zero) W32.DwmUnregisterThumbnail(v.T); if (v.P != IntPtr.Zero) W32.DwmUnregisterThumbnail(v.P); if (v.C != null) v.C.Dispose(); } if (ouvert == this) ouvert = null; clos = DateTime.Now; };
+        }
+        // Les pastilles par-dessus l'image de leur fenetre : elles rapetissent avec elle.
+        void Coller(Vue v)
+        {
+            if (v.C == null) { v.Dessin = Pastilles.De(v.H); if (v.Dessin == null) return; using (v.Dessin.Image) v.C = new Calque(v.Dessin.Image); } if (v.P != IntPtr.Zero) W32.DwmUnregisterThumbnail(v.P); if (W32.DwmRegisterThumbnail(h, v.C.Handle, out v.P) != 0) v.P = IntPtr.Zero;
         }
         static Border Pastille(string t) { return new Border { CornerRadius = new CornerRadius(8), Background = Dessin.B("#E6282833"), BorderBrush = Dessin.B("#33FFFFFF"), BorderThickness = new Thickness(1), Padding = new Thickness(11, 4, 11, 5), Child = new TextBlock { Text = t, FontSize = 13, Foreground = Brushes.White, MaxWidth = 420, TextTrimming = TextTrimming.CharacterEllipsis } }; }
         void Habiller(Vue v)
@@ -60,14 +79,15 @@ namespace GlowUp
             double haut = choix.Sum(q => q.Max(v => v.De.Height)) * mieux + gy * (choix.Count - 1), y = y0 + (ht - haut) / 2; foreach (var q in choix) { double hr = q.Max(v => v.De.Height) * mieux, x = x0 + (w - q.Sum(v => v.De.Width) * mieux - gx * (q.Count - 1)) / 2; foreach (var v in q) { v.A = new Rect(x, y + (hr - v.De.Height * mieux) / 2, v.De.Width * mieux, v.De.Height * mieux); x += v.A.Width + gx; } y += hr + gy; }
         }
 
-        void Aller(double vers) { depart = etat; arrivee = vers; t0 = DateTime.Now; CompositionTarget.Rendering -= Image; CompositionTarget.Rendering += Image; }
+        void Aller(double vers) { depart = etat; arrivee = vers; duree = Math.Max(150, Duree * Math.Abs(vers - etat)); t0 = DateTime.Now; CompositionTarget.Rendering -= Image; CompositionTarget.Rendering += Image; }
         void Image(object o, EventArgs a)
         {
-            double t = Math.Min(1, (DateTime.Now - t0).TotalMilliseconds / Duree), k = 1 - Math.Pow(1 - t, 3); Placer(depart + (arrivee - depart) * k); if (t < 1) return; CompositionTarget.Rendering -= Image; if (arrivee == 0 && !fini) { fini = true; Close(); }
+            if (suivi) { double c = System.Threading.Volatile.Read(ref avance); if (!vers) c = 1 - c; if (Math.Abs(c - etat) < .001) return; Placer(etat + (c - etat) * .6); voile.Opacity = etat; return; }
+            double t = Math.Min(1, (DateTime.Now - t0).TotalMilliseconds / duree), k = 1 - Math.Pow(1 - t, 3); Placer(depart + (arrivee - depart) * k); if (t < 1) return; CompositionTarget.Rendering -= Image; if (arrivee == 0 && !fini) { fini = true; Close(); }
         }
         void Placer(double k)
         {
-            etat = k; foreach (var v in vues) { if (v.T == IntPtr.Zero) continue; double x = v.De.X + (v.A.X - v.De.X) * k, y = v.De.Y + (v.A.Y - v.De.Y) * k, l = v.De.Width + (v.A.Width - v.De.Width) * k, ht = v.De.Height + (v.A.Height - v.De.Height) * k; var p = new W32.VIGNETTE { f = 13, alpha = 255, visible = 1, a = new W32.RECT { L = (int)Math.Round(x), T = (int)Math.Round(y), R = (int)Math.Round(x + l), B = (int)Math.Round(y + ht) } }; W32.DwmUpdateThumbnailProperties(v.T, ref p); }
+            etat = k; foreach (var v in vues) { if (v.T == IntPtr.Zero) continue; double x = v.De.X + (v.A.X - v.De.X) * k, y = v.De.Y + (v.A.Y - v.De.Y) * k, l = v.De.Width + (v.A.Width - v.De.Width) * k, ht = v.De.Height + (v.A.Height - v.De.Height) * k; var p = new W32.VIGNETTE { f = 13, alpha = 255, visible = 1, a = new W32.RECT { L = (int)Math.Round(x), T = (int)Math.Round(y), R = (int)Math.Round(x + l), B = (int)Math.Round(y + ht) } }; W32.DwmUpdateThumbnailProperties(v.T, ref p); if (v.P == IntPtr.Zero) continue; double s = l / v.De.Width, g = p.a.R - (v.Dessin.Large + v.Dessin.Bord) * s, t = p.a.T + v.Dessin.Bord * s; p.a = new W32.RECT { L = (int)Math.Round(g), T = (int)Math.Round(t), R = (int)Math.Round(g + v.Dessin.Large * s), B = (int)Math.Round(t + v.Dessin.Haut * s) }; W32.DwmUpdateThumbnailProperties(v.P, ref p); }
         }
         Vue Sous(Point p) { return vues.FirstOrDefault(v => { var r = v.A; r.Inflate(6, 6); return r.Contains(p); }); }
         void Survoler(Vue v) { if (v == sel || ferme) return; if (sel != null) sel.Anneau.Visibility = sel.Mot.Visibility = Visibility.Hidden; sel = v; if (v != null) v.Anneau.Visibility = v.Mot.Visibility = Visibility.Visible; }
@@ -81,7 +101,7 @@ namespace GlowUp
         }
         void Fermer(Vue v)
         {
-            if (ferme) return; Survoler(null); ferme = true; choisie = v; if (v != null) { if (v.T != IntPtr.Zero) W32.DwmUnregisterThumbnail(v.T); W32.DwmRegisterThumbnail(h, v.H, out v.T); W32.SetForegroundWindow(v.H); } else if (IsActive && W32.IsWindow(avant)) W32.SetForegroundWindow(avant); voile.BeginAnimation(OpacityProperty, Ui.Anim(voile.Opacity, 0, Duree)); Aller(0);
+            if (ferme) return; Survoler(null); ferme = true; choisie = v; if (v != null) { if (v.T != IntPtr.Zero) W32.DwmUnregisterThumbnail(v.T); W32.DwmRegisterThumbnail(h, v.H, out v.T); Coller(v); W32.SetForegroundWindow(v.H); } else if (IsActive && W32.IsWindow(avant)) W32.SetForegroundWindow(avant); Aller(0); voile.BeginAnimation(OpacityProperty, Ui.Anim(voile.Opacity, 0, (int)duree));
         }
 
         public static System.Windows.Media.Imaging.BitmapSource Apercu()
@@ -101,7 +121,7 @@ namespace GlowUp
         {
             string puce = Lire("Win32_Processor", "Name").Replace("(R)", "").Replace("(TM)", "").Split('@')[0].Replace("CPU", "").Trim(); while (puce.Contains("  ")) puce = puce.Replace("  ", " "); double go; double.TryParse(Lire("Win32_ComputerSystem", "TotalPhysicalMemory"), out go); var d = new System.IO.DriveInfo("C"); int b = Environment.OSVersion.Version.Build;
             using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) { string v = (string)k.GetValue("DisplayVersion", ""), n = (string)k.GetValue("ProductName", "Windows"), nb = (string)k.GetValue("CurrentBuildNumber", b.ToString()); int num; if (int.TryParse(nb, out num) && num >= 22000) n = n.Replace("Windows 10", "Windows 11"); string gr = Lire("Win32_VideoController", "Name").Replace("(R)", "");
-                return new[,] { { Tr._("Puce"), puce }, { Tr._("Graphismes"), gr }, { Tr._("Mémoire"), Math.Round(go / 1073741824) + Tr._(" Go") }, { Tr._("Disque C:"), Math.Round(d.TotalFreeSpace / 1e9) + Tr._(" Go libres sur ") + Math.Round(d.TotalSize / 1e9) }, { Tr._("Système"), n + (v.Length > 0 ? " " + v : "") } }; }
+                return new[,] { { Tr._("Puce"), puce }, { Tr._("Graphismes"), gr }, { Tr._("Mémoire"), Math.Round(go / 1073741824) + Tr._(" Go") }, { Tr._("Disque C:"), Math.Round(d.TotalFreeSpace / 1073741824.0) + Tr._(" Go libres sur ") + Math.Round(d.TotalSize / 1073741824.0) }, { Tr._("Système"), n + (v.Length > 0 ? " " + v : "") } }; }
         }
         APropos()
         {

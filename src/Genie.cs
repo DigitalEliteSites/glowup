@@ -22,6 +22,7 @@ namespace GlowUp
         [StructLayout(LayoutKind.Sequential)] struct ANIM { public int cb, actif; }
         [StructLayout(LayoutKind.Sequential)] public struct MARGES { public int G, D, H, B; }
         [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool Animations(int a, int n, ref ANIM v, int f);
+        [DllImport("gdi32.dll")] public static extern int GetPixel(IntPtr dc, int x, int y);
         [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
         [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGES m);
         // Coupe l'animation de Windows le temps d'un geste. Rien n'est enregistre : elle est rendue juste apres.
@@ -53,7 +54,7 @@ namespace GlowUp
         static EventWaitHandle signal;
         static void Reclamer() { if (signal != null) return; W32.GlobalAddAtom("WinMac.Dock.GenieLookup.v3"); signal = new EventWaitHandle(true, EventResetMode.ManualReset, "Local\\WinMac.Dock.UseDefaultMinimize.v1"); }
 
-        static BitmapSource Photographier(IntPtr h, W32.RECT c)
+        public static BitmapSource Photographier(IntPtr h, W32.RECT c)
         {
             int l = c.R - c.L, ht = c.B - c.T; if (l < 8 || ht < 8) return null; W32.RECT r; W32.GetWindowRect(h, out r);
             using (var b = new GD.Bitmap(l, ht, GI.PixelFormat.Format32bppRgb))
@@ -63,6 +64,7 @@ namespace GlowUp
                     if (W32.GetForegroundWindow() == h && c.L >= 0 && c.T >= 0) g.CopyFromScreen(c.L, c.T, 0, 0, new GD.Size(l, ht));
                     else using (var e = new GD.Bitmap(r.R - r.L, r.B - r.T, GI.PixelFormat.Format32bppRgb)) { using (var ge = GD.Graphics.FromImage(e)) { var dc = ge.GetHdc(); bool ok = W32.PrintWindow(h, dc, 2); ge.ReleaseHdc(dc); if (!ok) return null; } g.DrawImageUnscaled(e, r.L - c.L, r.T - c.T); }
                 }
+                var pa = Pastilles.De(h); if (pa != null) using (pa.Image) if (l > pa.Large && W32.GetForegroundWindow() != h) using (var g = GD.Graphics.FromImage(b)) g.DrawImageUnscaled(pa.Image, l - pa.Large - pa.Bord, pa.Bord);
                 var d = b.LockBits(new GD.Rectangle(0, 0, l, ht), GI.ImageLockMode.ReadOnly, GI.PixelFormat.Format32bppRgb); try { var s = BitmapSource.Create(l, ht, 96, 96, PixelFormats.Bgr32, null, d.Scan0, d.Stride * ht, d.Stride); s.Freeze(); if (W32.IsZoomed(h)) return s; return Arrondir(s); } finally { b.UnlockBits(d); }
             }
         }
@@ -95,18 +97,29 @@ namespace GlowUp
     // La fenetre transparente ou l'image se deforme. Le dessin est confie a la puce graphique : 440 facettes, une seule image.
     class Lampe : Window
     {
-        const int N = 44, C = 10, Duree = 430; const double Large = 40; readonly MeshGeometry3D maille = new MeshGeometry3D(); readonly Rect de; readonly Point but; readonly bool retour; readonly Action debut, fin; DateTime t0 = DateTime.MinValue; bool fini; int images;
+        const int N = 44, C = 10, Duree = 430; const double Large = 40; readonly MeshGeometry3D maille = new MeshGeometry3D(); readonly Rect de; readonly Point but; readonly bool retour; readonly Action debut, fin; DateTime t0 = DateTime.MinValue, guet = DateTime.MinValue; bool fini; int images; Border temoin; Color marque; int tx, ty;
         public static void Jouer(BitmapSource p, Rect ou, Point but, bool retour, Action debut, Action fin) { new Lampe(p, ou, but, retour, debut, fin).Show(); }
 
         Lampe(BitmapSource p, Rect ou, Point b, bool r, Action d, Action f)
         {
             de = ou; but = b; retour = r; debut = d; fin = f; Title = "GlowUp - genie"; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true; Background = Brushes.Transparent; IsHitTestVisible = false;
-            Left = 0; Top = 0; Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight; Content = Scene(p, Width, Height, maille); Former(maille, de, but, retour ? 1 : 0);
+            Left = 0; Top = 0; Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight; var s = Scene(p, Width, Height, maille); Former(maille, de, but, retour ? 1 : 0); Content = !retour && d != null ? Temoin(s) : s;
             SourceInitialized += delegate
             {
                 var h = new WindowInteropHelper(this).Handle; W32.SetWindowLong(h, -20, W32.GetWindowLong(h, -20) | 0x080000A0); HwndSource.FromHwnd(h).CompositionTarget.BackgroundColor = Colors.Transparent; var m = new W32.MARGES { G = -1, D = -1, H = -1, B = -1 }; W32.DwmExtendFrameIntoClientArea(h, ref m); int v = 1; W32.DwmSetWindowAttribute(h, 33, ref v, 4); v = unchecked((int)0xFFFFFFFE); W32.DwmSetWindowAttribute(h, 34, ref v, 4); v = 1; W32.DwmSetWindowAttribute(h, 3, ref v, 4);
             };
             CompositionTarget.Rendering += Image; Closed += delegate { CompositionTarget.Rendering -= Image; };
+        }
+        // Un point de trois pixels, a peine plus clair que ce qu'il couvre : quand on le voit a l'ecran, l'image est vraiment affichee et la fenetre peut partir sans trou.
+        UIElement Temoin(UIElement s)
+        {
+            tx = (int)(de.X + de.Width / 2); ty = (int)(de.Y + de.Height / 2); int c = Pixel(); if (c < 0) return s; Func<int, byte> v = delegate(int x) { return (byte)(x > 127 ? x - 11 : x + 11); }; marque = Color.FromRgb(v(c & 255), v((c >> 8) & 255), v((c >> 16) & 255));
+            temoin = new Border { Width = 3, Height = 3, Background = new SolidColorBrush(marque), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(tx - 1, ty - 1, 0, 0), SnapsToDevicePixels = true }; var g = new Grid(); g.Children.Add(s); g.Children.Add(temoin); return g;
+        }
+        int Pixel() { IntPtr e = W32.GetDC(IntPtr.Zero); try { return W32.GetPixel(e, tx, ty); } finally { W32.ReleaseDC(IntPtr.Zero, e); } }
+        bool Paru()
+        {
+            if (temoin == null) return true; if (guet == DateTime.MinValue) guet = DateTime.Now; int c = Pixel(); bool vu = c >= 0 && Math.Abs((c & 255) - marque.R) < 3 && Math.Abs(((c >> 8) & 255) - marque.G) < 3 && Math.Abs(((c >> 16) & 255) - marque.B) < 3; if (!vu && (DateTime.Now - guet).TotalMilliseconds < 350) return false; temoin.Visibility = Visibility.Collapsed; temoin = null; return true;
         }
         public static Viewport3D Scene(BitmapSource p, double l, double h, MeshGeometry3D m)
         {
@@ -126,7 +139,7 @@ namespace GlowUp
         void Image(object o, EventArgs a)
         {
             if (fini) return; if (++images < 3) return; // la premiere image doit etre a l'ecran avant de toucher a la vraie fenetre
-            if (t0 == DateTime.MinValue) { if (debut != null) debut(); t0 = DateTime.Now; return; } double t = (DateTime.Now - t0).TotalMilliseconds / Duree; if (t < 1) { Former(maille, de, but, retour ? 1 - t : t); return; }
+            if (t0 == DateTime.MinValue) { if (!Paru()) return; if (debut != null) debut(); t0 = DateTime.Now; return; } double t = (DateTime.Now - t0).TotalMilliseconds / Duree; if (t < 1) { Former(maille, de, but, retour ? 1 - t : t); return; }
             fini = true; Former(maille, de, but, retour ? 0 : 1); if (fin != null) fin(); var c = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(retour ? 90 : 20) }; c.Tick += delegate { c.Stop(); Close(); }; c.Start(); if (Reglages.Lire("mesures", false)) Journal.Noter("genie", images + " images en " + (int)(DateTime.Now - t0).TotalMilliseconds + " ms");
         }
         public static BitmapSource Planche(BitmapSource p, Rect ou, Point but)

@@ -77,7 +77,27 @@ namespace GlowUp
             return g.GetCurrentSession();
         }
         // Une appli de musique qui vient de se fermer laisse un instant une adresse morte : c'est « rien en lecture », pas une erreur.
-        static bool Partie(Exception e) { uint c = (uint)e.HResult; return c == 0x800706BA || c == 0x800706BE || c == 0x80010108 || c == 0x80010012; }
+        static bool Partie(Exception e) { uint c = (uint)e.HResult; return c == 0x800706BA || c == 0x800706BE || c == 0x80010108 || c == 0x80010012 || c == 0x80070015; }
+        // Windows previent quand le morceau, la lecture ou l'application change : rien n'est relu en boucle.
+        static Action prevenir; static bool branche; static GlobalSystemMediaTransportControlsSession suivie;
+        static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> surTitre = (o, e) => Dire(); static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> surLecture = (o, e) => Dire(); static readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> surTemps = (o, e) => Temps();
+        // Certaines applications annoncent leur position plusieurs fois par seconde : une lecture toutes les deux secondes suffit, la derniere n'est jamais perdue.
+        static readonly System.Threading.Timer tard = new System.Threading.Timer(delegate { attendu = 0; Dire(); }); static int attendu;
+        static void Temps() { if (System.Threading.Interlocked.Exchange(ref attendu, 1) == 0) tard.Change(2000, System.Threading.Timeout.Infinite); }
+        static void Dire() { var f = prevenir; if (f != null) f(); }
+        public static async void Suivre(Action a)
+        {
+            prevenir = a; if (a == null) return; try { await Session(); if (!branche) { branche = true; g.CurrentSessionChanged += (o, e) => Brancher(); } Brancher(); } catch (Exception e) { Journal.Noter("musique", e.Message); }
+        }
+        static void Brancher()
+        {
+            try
+            {
+                var s = g.GetCurrentSession(); if (suivie != null) try { suivie.MediaPropertiesChanged -= surTitre; suivie.PlaybackInfoChanged -= surLecture; suivie.TimelinePropertiesChanged -= surTemps; } catch (Exception) { } // l'application est deja partie
+                suivie = s; if (s != null) { s.MediaPropertiesChanged += surTitre; s.PlaybackInfoChanged += surLecture; s.TimelinePropertiesChanged += surTemps; } Dire();
+            }
+            catch (Exception e) { if (!Partie(e)) Journal.Noter("musique", e.Message); }
+        }
         public static async Task<Morceau> Lire(bool image) { try { return await Demander(image); } catch (Exception e) { if (!Partie(e)) throw; return null; } }
         static async Task<Morceau> Demander(bool image)
         {

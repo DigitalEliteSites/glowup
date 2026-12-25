@@ -46,7 +46,11 @@ namespace GlowUp
         static void Prendre(bool oui) { if (oui == pris) return; if (oui) pris = W32.RegisterHotKey(barre, 3, 0x4000, 0x20); else { W32.UnregisterHotKey(barre, 3); pris = false; } }
         static bool ListeActive()
         {
-            var f = W32.GetForegroundWindow(); if (f != exploreur || f == IntPtr.Zero) return false; uint pid; var g = new W32.GUI(); g.cbSize = Marshal.SizeOf(g); if (!W32.GetGUIThreadInfo(W32.GetWindowThreadProcessId(f, out pid), ref g)) return false;
+            var f = W32.GetForegroundWindow(); return f == exploreur && f != IntPtr.Zero && ListeActive(f);
+        }
+        public static bool ListeActive(IntPtr f)
+        {
+            if (W32.GetForegroundWindow() != f) return false; uint pid; var g = new W32.GUI(); g.cbSize = Marshal.SizeOf(g); if (!W32.GetGUIThreadInfo(W32.GetWindowThreadProcessId(f, out pid), ref g)) return false;
             string c = W32.Classe(g.focus); if (c != "DirectUIHWND" && c != "SysListView32" && c != "SHELLDLL_DefView" && c != "InputSiteWindowClass") return false; for (var h = g.focus; h != IntPtr.Zero && h != f; h = W32.GetParent(h)) if (W32.Classe(h) == "SHELLDLL_DefView") return true; return false;
         }
 
@@ -64,17 +68,21 @@ namespace GlowUp
         static dynamic coquille;
         static string Choisi(IntPtr fen)
         {
-            try
-            {
+            try { dynamic w = Vue(fen); if (w == null) return null; foreach (dynamic i in w.Document.SelectedItems()) { string p = i.Path; return File.Exists(p) || Directory.Exists(p) ? p : null; } }
+            catch (COMException e) { coquille = null; Debug.WriteLine(e); } catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException e) { Debug.WriteLine(e); }
+            return null;
+        }
+        // L'onglet affiche d'une fenetre de l'Explorateur ; ou le bureau.
+        public static object Vue(IntPtr fen)
+        {
                 if (coquille == null) coquille = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); IntPtr onglet = W32.FindWindowEx(fen, IntPtr.Zero, "ShellTabWindowClass", null);
+                if (W32.Classe(fen) != "CabinetWClass") { object vide = null; int hw; return coquille.Windows().FindWindowSW(0, ref vide, 8, out hw, 1); }
                 foreach (dynamic w in coquille.Windows())
                 {
                     if (w == null || new IntPtr(Convert.ToInt64(w.HWND)) != fen) continue; var s = w as IFournisseur; object o; var a = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"); var b = new Guid("00000114-0000-0000-C000-000000000046"); IntPtr h;
-                    if (onglet != IntPtr.Zero && s != null && s.QueryService(ref a, ref b, out o) == 0 && ((IFenetre)o).GetWindow(out h) == 0 && h != onglet) continue; foreach (dynamic i in w.Document.SelectedItems()) { string p = i.Path; return File.Exists(p) || Directory.Exists(p) ? p : null; } return null;
+                    if (onglet != IntPtr.Zero && s != null && s.QueryService(ref a, ref b, out o) == 0 && ((IFenetre)o).GetWindow(out h) == 0 && h != onglet) continue; return w;
                 }
-            }
-            catch (COMException e) { coquille = null; Debug.WriteLine(e); } catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException e) { Debug.WriteLine(e); }
-            return null;
+                return null;
         }
 
         // --- fenetre ---

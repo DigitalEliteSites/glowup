@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -23,10 +22,10 @@ namespace GlowUp
 {
     static class Clavier
     {
-        // Envoie un raccourci a la fenetre active : « ^ » Ctrl, « + » Maj, « # » Windows.
+        // Envoie un raccourci a la fenetre active : « ^ » Ctrl, « + » Maj, « ! » Alt, « # » Windows.
         public static void Envoyer(string mods, byte vk)
         {
-            var m = new List<byte>(); if (mods.Contains("#")) m.Add(0x5B); if (mods.Contains("^")) m.Add(0x11); if (mods.Contains("+")) m.Add(0x10);
+            var m = new List<byte>(); if (mods.Contains("!")) m.Add(0x12); if (mods.Contains("#")) m.Add(0x5B); if (mods.Contains("^")) m.Add(0x11); if (mods.Contains("+")) m.Add(0x10);
             foreach (var k in m) W32.keybd_event(k, 0, 0, UIntPtr.Zero); W32.keybd_event(vk, 0, 0, UIntPtr.Zero); W32.keybd_event(vk, 0, 2, UIntPtr.Zero); m.Reverse(); foreach (var k in m) W32.keybd_event(k, 0, 2, UIntPtr.Zero);
         }
     }
@@ -44,7 +43,7 @@ namespace GlowUp
         readonly Sym reseau = new Sym("wifi", 17, Brushes.White), eclair = new Sym("eclair", 11, Brushes.White); readonly Border niveau = new Border { CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
         readonly Dictionary<string, string> noms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); readonly Dictionary<Border, Func<IEnumerable<Article>>> menus = new Dictionary<Border, Func<IEnumerable<Article>>>();
         readonly W32.WinEventProc rappel; readonly uint moi = (uint)Process.GetCurrentProcess().Id; readonly int msgBarre = W32.RegisterWindowMessage("GlowUpBarre"), msgExplorateur = W32.RegisterWindowMessage("TaskbarCreated");
-        IntPtr hwnd, cible, ilot, ecoute, etranger; Encoche encoche; bool immerge; static volatile bool devoile; readonly Brush voile = new LinearGradientBrush(Dessin.C("#42000000"), Dessin.C("#08000000"), 90); DateTime haut = DateTime.MaxValue; Border bCapteur; readonly Sym capteur = new Sym("camera", 13, Brushes.White); string quiCam, quiMic; double passe = -1; string classe = "Progman"; bool close, inscrite, cachee, coins = Reglages.Lire("coins"), arme; DateTime entree; Border actif, bCentre; int minute = -1;
+        IntPtr hwnd, cible, ilot, ecoute, etranger; Encoche encoche; bool immerge; static volatile bool devoile; Brush voile = new LinearGradientBrush(Dessin.C("#42000000"), Dessin.C("#08000000"), 90); DateTime haut = DateTime.MaxValue; Border bCapteur; readonly Sym capteur = new Sym("camera", 13, Brushes.White); string quiCam, quiMic; double passe = -1; string classe = "Progman"; bool close, inscrite, cachee, coins = Reglages.Lire("coins"), arme; DateTime entree; Border actif, bCentre; int minute = -1;
 
         public Barre()
         {
@@ -53,12 +52,12 @@ namespace GlowUp
             racine.Background = voile;
             TextOptions.SetTextFormattingMode(racine, TextFormattingMode.Display); TextElement.SetFontFamily(racine, Police.Texte); TextElement.SetFontSize(racine, 13); TextElement.SetForeground(racine, Brushes.White);
             Construire(); Content = racine; rappel = Evenement;
-            SourceInitialized += delegate { Installer(); }; Spotlight.Commande = Executer; Centre.Etat = delegate(bool o) { Eclairer(bCentre, o); };
+            SourceInitialized += delegate { Installer(); }; Guet.Lancer(); Action capte = delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!close) Surveiller(); })); }; Capteurs.Change += capte; Action lien = delegate { Dispatcher.BeginInvoke(new Action(delegate { if (!close) reseau.Opacity = Reseau.Present ? 1 : .35; })); }; Reseau.Change += lien; lien(); Spotlight.Commande = Executer; Centre.Etat = delegate(bool o) { Eclairer(bCentre, o); };
             var c = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) }; c.Tick += delegate { Coins(); }; c.Start();
-            var d = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) }; d.Tick += delegate { d.Stop(); Applis.Rafraichir(Dispatcher); }; d.Start();
-            Closed += delegate { Taches.Rendre(); Immersion.Finir(); Fenetres.Arreter(); if (encoche != null) encoche.Close(); if (etranger != IntPtr.Zero && W32.IsWindow(etranger)) Effacer(etranger, false); W32.UnregisterHotKey(hwnd, 5); if (LeDock.Moi != null) LeDock.Moi.Close(); Widgets.Fermer(); Desinscrire(); W32.UnregisterHotKey(hwnd, 1); W32.UnregisterHotKey(hwnd, 2); };
+            var d = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Applis.Commencer(Dispatcher) ? 45 : 4) }; d.Tick += delegate { d.Stop(); Applis.Rafraichir(Dispatcher); }; d.Start();
+            Closed += delegate { Niveaux.Arreter(); Basculeur.Arreter(); Taches.Rendre(); Immersion.Finir(); Fenetres.Arreter(); if (encoche != null) encoche.Close(); if (etranger != IntPtr.Zero && W32.IsWindow(etranger)) Effacer(etranger, false); W32.UnregisterHotKey(hwnd, 5); if (LeDock.Moi != null) LeDock.Moi.Close(); Widgets.Fermer(); Desinscrire(); W32.UnregisterHotKey(hwnd, 1); W32.UnregisterHotKey(hwnd, 2); };
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; t.Tick += delegate { Actualiser(); }; t.Start(); Actualiser();
-            Closing += delegate { close = true; CoupOeil.Retirer(); t.Stop(); c.Stop(); d.Stop(); W32.UnhookWinEvent(ecoute); };
+            Closing += delegate { close = true; Capteurs.Change -= capte; Reseau.Change -= lien; CoupOeil.Retirer(); t.Stop(); c.Stop(); d.Stop(); W32.UnhookWinEvent(ecoute); };
         }
 
         // --- construction ---
@@ -124,9 +123,9 @@ namespace GlowUp
         }
         IEnumerable<Article> MenuGlowUp()
         {
-            yield return Article.Bascule(Tr._("Encoche"), "encoche", PoserEncoche); yield return Article.Bascule(Tr._("Pastilles rouge, jaune, verte"), "pastilles", Fenetres.Regler); yield return Article.Bascule(Tr._("Clic droit du bureau"), "clicbureau", Fenetres.Regler); yield return Article.Bascule(Tr._("Coins actifs"), "coins", delegate { coins = Reglages.Lire("coins"); }); yield return Article.Sep;
-            yield return Article.Bascule(Tr._("Fond animé"), "anime", Appliquer); yield return Article.Bascule(Tr._("Widgets sur le bureau"), "widgets", Appliquer); yield return Article.De(Tr._("Modifier les widgets…"), GalerieWidgets.Basculer); yield return Article.Choix(Tr._("Dock toujours visible"), Reglages.Texte("dockfixe", "0") == "1", delegate { LeDock.Fixer(Reglages.Texte("dockfixe", "0") != "1"); }); yield return Article.Bascule(Tr._("Écran verrouillé assorti"), "verrou", Actualiser); yield return Article.Sep;
-            yield return L(Tr._("Revoir l’accueil"), delegate { new Accueil().Show(); });
+            yield return L("Liquid Glass…", ReglageVerre.Montrer); yield return Article.Sep; yield return Article.Sous(Tr._("Encoche et Dynamic Island"), delegate { return new[] { Article.Bascule(Tr._("Afficher en haut de l’écran"), "encoche", PoserEncoche), Article.Sep }.Concat(Encoche.Options()); }); yield return Article.Sous("iPhone", Encoche.MenuTelephone); yield return Article.Sous(Tr._("Notifications"), Encoche.MenuAvis); yield return Article.Sous(Tr._("Volume et luminosité"), Niveaux.Options); yield return Article.Sous(Tr._("Style des icônes"), Habits.Menu); yield return Article.Bascule(Tr._("Pastilles rouge, jaune, verte"), "pastilles", Fenetres.Regler); yield return Article.Bascule(Tr._("Clic droit comme sur un Mac"), "clicbureau", Fenetres.Regler); if (Doigts.Max >= 3) yield return Article.Sous(Tr._("Pavé tactile"), Doigts.Menu); yield return Article.Bascule(Tr._("Coins actifs"), "coins", delegate { coins = Reglages.Lire("coins"); }); yield return Article.Bascule(Tr._("Alt Tab par application"), "alttab", delegate { Basculeur.Regler(Dispatcher); }); yield return Article.Bascule(Tr._("Capture d’écran avec vignette"), "capture", delegate { Basculeur.Regler(Dispatcher); }); yield return Article.Sep;
+            yield return Article.Bascule(Tr._("Fond animé"), "anime", Appliquer); yield return Article.Bascule(Tr._("Widgets sur le bureau"), "widgets", Appliquer); yield return Article.De(Tr._("Modifier les widgets…"), GalerieWidgets.Basculer); yield return Article.Choix(Tr._("Dock toujours visible"), Reglages.Texte("dockfixe", "0") == "1", delegate { LeDock.Fixer(Reglages.Texte("dockfixe", "0") != "1"); }); yield return Article.Bascule(Tr._("Écran verrouillé assorti"), "verrou", delegate { if (!Reglages.Lire("verrou")) Profil.Astuces(true); Actualiser(); }); yield return Article.Sep;
+            yield return Profil.Ligne; yield return Article.Sous(Tr._("Ouverture de session"), Demarrage.Menu);
         }
         IEnumerable<Article> MenuCapteur()
         {
@@ -177,7 +176,7 @@ namespace GlowUp
         IEnumerable<Article> MenuAide()
         {
             yield return L(Tr._("Rechercher partout\tAlt Espace"), Spotlight.Basculer); yield return L(Tr._("Launchpad\tCtrl Alt L"), Launchpad.Basculer); yield return L(Tr._("Centre de contrôle"), Centre.Basculer); yield return Article.Sep; yield return Article.Entete(Tr._("À savoir"));
-            yield return Article.Info(Tr._("Souris sur l’encoche : musique, minuteur, étagère")); yield return Article.Info(Tr._("Souris sur la pastille verte : disposer les fenêtres")); yield return Article.Info(Tr._("Espace sur un fichier : Coup d’œil")); yield return Article.Info(Tr._("Coin bas gauche : Launchpad")); yield return Article.Info(Tr._("Coin bas droit : toutes les fenêtres")); yield return Article.Info(Tr._("Bas de l’écran : le Dock")); yield return Article.Info(Tr._("Clic droit sur une icône du Dock : options")); yield return Article.Info(Tr._("Maj + clic droit sur le bureau : menu de Windows")); yield return Article.Info(Tr._("Touche Windows : barre des tâches d’origine"));
+            yield return Article.Info(Encoche.Choisie ? Tr._("Clic sur l’îlot : musique, recherche, minuteur…") : Tr._("Souris sur l’encoche : musique, minuteur, étagère")); yield return Article.Info(Tr._("Souris sur la pastille verte : disposer les fenêtres")); yield return Article.Info(Tr._("Espace sur un fichier : Coup d’œil")); yield return Article.Info(Tr._("Coin bas gauche : Launchpad")); yield return Article.Info(Tr._("Coin bas droit : toutes les fenêtres")); yield return Article.Info(Tr._("Bas de l’écran : le Dock")); yield return Article.Info(Tr._("Clic droit sur une icône du Dock : options")); yield return Article.Info(Tr._("Maj + clic droit sur le bureau : menu de Windows")); yield return Article.Info(Tr._("Touche Windows : barre des tâches d’origine"));
         }
         IEnumerable<Article> MenuBatterie()
         {
@@ -189,10 +188,10 @@ namespace GlowUp
         public static void Ouvrir(string f) { Ouvrir(f, ""); }
         public static void Ouvrir(string f, string a) { try { Process.Start(new ProcessStartInfo(f, a) { UseShellExecute = true }); } catch (Exception e) { MessageBox.Show(Tr._("Impossible d’ouvrir : ") + f + "\n" + e.Message, "GlowUp"); } }
         static void Dossier(Environment.SpecialFolder d, string sous) { Ouvrir(System.IO.Path.Combine(Environment.GetFolderPath(d), sous)); }
-        static void Confirmer(string q, string args) { if (MessageBox.Show(q + Tr._("\nPense à enregistrer ton travail."), "GlowUp", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) Process.Start(new ProcessStartInfo("shutdown.exe", args) { UseShellExecute = false, CreateNoWindow = true }); }
+        public static void Confirmer(string q, string args) { if (MessageBox.Show(q + Tr._("\nPense à enregistrer ton travail."), "GlowUp", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) Process.Start(new ProcessStartInfo("shutdown.exe", args) { UseShellExecute = false, CreateNoWindow = true }); }
         public void Executer(string c)
         {
-            if (c == "launchpad") Launchpad.Basculer(); else if (c == "widgets") GalerieWidgets.Basculer(); else if (c == "recherche") Spotlight.Basculer(); else if (c == "centre") Centre.Basculer(); else if (c == "pile") { if (LeDock.Moi != null) LeDock.Moi.OuvrirPile(); } else if (c == "menu") Derouler((Border)gauche.Children[0]); else if (c == "fenetres") Expose.Basculer(); else if (c == "galerie") Galerie.Basculer(); else if (c == "encoche") { if (encoche != null) encoche.Ouvrir(null); } else if (c == "bureau") MenuBureau.Ouvrir(560, 300); else if (c == "apropos") APropos.Montrer(); else if (c == "genie") Genie.Essayer(cible, false); else if (c == "panne") throw new InvalidOperationException("panne volontaire (test)");
+            if (c == "launchpad") Launchpad.Basculer(); else if (c == "liquid") ReglageVerre.Montrer(); else if (c == "ranger") Widgets.Ranger(); else if (c == "widgets") GalerieWidgets.Basculer(); else if (c == "recherche") Spotlight.Basculer(); else if (c == "centre") Centre.Basculer(); else if (c == "pile") { if (LeDock.Moi != null) LeDock.Moi.OuvrirPile(); } else if (c == "menu") Derouler((Border)gauche.Children[0]); else if (c == "fenetres") Expose.Basculer(); else if (c == "galerie") Galerie.Basculer(); else if (c == "surprise") Fonds.Surprendre(); else if (c == "encoche") { if (encoche != null) encoche.Ouvrir(null); } else if (c == "iphone") { if (encoche != null) encoche.Ouvrir("iphone"); } else if (c == "doigts") Doigts.Jouer(); else if (c == "ilot") Encoche.Alterner(); else if (c == "capture") Photographe.Lancer(); else if (c == "bureau") MenuBureau.Ouvrir(560, 300); else if (c == "apropos") APropos.Montrer(); else if (c == "genie") Genie.Essayer(cible, false); else if (c == "panne") throw new InvalidOperationException("panne volontaire (test)");
         }
 
         // Coin bas gauche : Launchpad. Coin bas droit : toutes les fenetres. Il faut y rester un court instant.
@@ -205,19 +204,19 @@ namespace GlowUp
 
         // Ecran verrouille assorti au fond du moment ; l'image d'origine est notee a l'installation et rendue par la restauration.
         static string verrouPose;
-        static async void Assortir()
+        public static async void Assortir()
         {
-            if (!Reglages.Lire("verrou") || verrouPose == Dessin.CheminFond || !File.Exists(Dessin.CheminFond) || !File.Exists(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sauvegarde-origine", "verrou-origine.txt"))) return;
-            verrouPose = Dessin.CheminFond; try { await Verrou.Poser(Dessin.CheminFond); } catch (Exception e) { Journal.Noter("verrou", e); }
+            string cle = Dessin.CheminFond + "|" + Profil.Signature + "|" + (Profil.Signature == "" ? "" : Profil.Photo); if (!Reglages.Lire("verrou") || verrouPose == cle || !File.Exists(Dessin.CheminFond) || !File.Exists(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sauvegarde-origine", "verrou-origine.txt"))) return;
+            verrouPose = cle; try { Profil.Astuces(false); await Verrou.Poser(await Profil.Image(Dessin.CheminFond)); } catch (Exception e) { Journal.Noter("verrou", e); }
         }
 
         // --- etat affiche ---
         void Actualiser()
         {
-            var m = DateTime.Now; if (m.Minute != minute) { minute = m.Minute; horloge.Text = Tr.Horloge(m); if (hwnd != IntPtr.Zero) { if (Fonds.Poser(false)) Appliquer(); Assortir(); FondAnime.Appliquer(Reglages.Lire("anime") && Fonds.Vagues); } }
+            var m = DateTime.Now; if (m.Minute != minute) { minute = m.Minute; horloge.Text = Tr.Horloge(m); if (hwnd != IntPtr.Zero) { if (Fonds.Poser(false)) Appliquer(); Assortir(); FondAnime.Appliquer(Reglages.Lire("anime") && Fonds.Vagues); Niveaux.Relever(); } }
             var p = WF.SystemInformation.PowerStatus; double n = Math.Max(0, Math.Min(1, p.BatteryLifePercent)); bool secteur = p.PowerLineStatus == WF.PowerLineStatus.Online; pile.Text = Tr.Pour((int)Math.Round(n * 100)); niveau.Width = Math.Max(2, 20 * n);
-            niveau.Background = !secteur && n <= .2 ? Dessin.B("#FF453A") : Dessin.B(secteur ? "#34C759" : "#FFFFFF"); eclair.Visibility = secteur ? Visibility.Visible : Visibility.Collapsed; reseau.Opacity = NetworkInterface.GetIsNetworkAvailable() ? 1 : .35;
-            if (hwnd != IntPtr.Zero) { if (encoche != null || !W32.IsWindow(ilot)) ChercherIlot(); Surveiller(); Contourner(); }
+            niveau.Background = !secteur && n <= .2 ? Dessin.B("#FF453A") : Dessin.B(secteur ? "#34C759" : "#FFFFFF"); eclair.Visibility = secteur ? Visibility.Visible : Visibility.Collapsed;
+            if (hwnd != IntPtr.Zero) { if (encoche != null || !W32.IsWindow(ilot)) ChercherIlot(); Contourner(); }
         }
 
         public static bool EstBureau(IntPtr h) { if (h == IntPtr.Zero) return true; var c = W32.Classe(h); return c == "Progman" || c == "WorkerW"; }
@@ -271,22 +270,35 @@ namespace GlowUp
         public static bool Cachee { get { return Moi != null && Moi.cachee; } }
         public static bool Immerge { get { return Moi != null && Moi.immerge; } }
         public static bool Devoilee { get { return devoile; } } // descendue par-dessus une fenetre en plein ecran
-        void Masquer(bool oui) { racine.Background = immerge || Immersion.Derriere ? Dessin.B("#F71E1E26") : voile; if (oui == cachee) return; cachee = oui; W32.ShowWindow(hwnd, oui ? 0 : 8); if (encoche != null) W32.ShowWindow(encoche.Poignee, oui ? 0 : 8); if (!oui) Dessus(); }
+        // Le texte est blanc : sous un fond clair, le voile s'assombrit juste ce qu'il faut pour qu'il se lise.
+        public void Contraster()
+        {
+            var z = Verre.Papier(0, 0, (int)SystemParameters.PrimaryScreenWidth, Hauteur, 3); var t = new List<double>(); const int pas = 24;
+            for (int x = 0; x + pas <= z.L; x += pas) { if (Math.Abs(x + pas / 2 - z.L / 2) < 100) continue; double s = 0; for (int j = 0; j < z.H; j++) for (int i = x; i < x + pas; i++) { int k = (j * z.L + i) * 4; s += z.Px[k] * .11 + z.Px[k + 1] * .59 + z.Px[k + 2] * .3; } t.Add(s / (pas * z.H * 255)); }
+            t.Sort(); double c = t.Count == 0 ? 0 : t[(int)(t.Count * .85)], a = Math.Max(.13, Math.Min(.5, 1 - .46 / Math.Max(.01, c))); Func<double, Color> n = v => Color.FromArgb((byte)(v * 255), 0, 0, 0);
+            var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) }; b.GradientStops.Add(new GradientStop(n(a + .12), 0)); b.GradientStops.Add(new GradientStop(n(a), .68)); b.GradientStops.Add(new GradientStop(n(a * .22), 1)); b.Freeze(); bool la = racine.Background == voile; voile = b; if (la) racine.Background = voile;
+        }
+        void Masquer(bool oui) { racine.Background = immerge || Immersion.Derriere ? Dessin.B("#F71E1E26") : voile; if (oui == cachee) return; cachee = oui; W32.ShowWindow(hwnd, oui ? 0 : 8); if (encoche != null) encoche.Reprendre(); Encocher(); Dessus(); }
+        // Sur un MacBook l'encoche est dans l'ecran : elle reste donc a sa place quand tout le reste s'efface, sauf si on a choisi le contraire.
+        bool Montree { get { return encoche != null && (!cachee || Reglages.Lire("encocheplein")); } }
+        public static bool EncocheVisible { get { return Moi != null && Moi.Montree; } }
+        public static void Encocher() { if (Moi == null || Moi.encoche == null) return; W32.ShowWindow(Moi.encoche.Poignee, Moi.Montree ? 8 : 0); Moi.Contourner(); }
+        public static void Couronner() { if (Moi != null && Moi.Montree) W32.SetWindowPos(Moi.encoche.Poignee, new IntPtr(-1), 0, 0, 0, 0, 0x13); Accueil.Dessus(); }
         // Remet la barre et l'encoche au premier rang.
-        public static void Dessus() { if (Moi == null || Moi.cachee) return; W32.SetWindowPos(Moi.hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); if (Moi.encoche != null) W32.SetWindowPos(Moi.encoche.Poignee, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+        public static void Dessus() { if (Moi == null) return; if (!Moi.cachee) W32.SetWindowPos(Moi.hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); Couronner(); }
         public static void Revoir() { if (Moi != null && !Moi.close) { devoile = false; Moi.PremierPlan(W32.GetForegroundWindow()); } }
         // Plein ecran : la barre descend quand la souris reste en haut, et repart avec elle.
         void Devoiler(W32.POINT p)
         {
             // En haut a droite se trouvent les trois pastilles : viser le rouge ne fait pas descendre la barre dessus.
-            bool feux = Reglages.Lire("pastilles") && p.X >= SystemParameters.PrimaryScreenWidth - 150; if (!devoile) { if (p.Y > 1 || feux) { haut = DateTime.MaxValue; return; } if (haut == DateTime.MaxValue) haut = DateTime.Now; if ((DateTime.Now - haut).TotalMilliseconds < 200) return; devoile = true; Masquer(false); Fenetres.Reveiller(); return; }
+            bool feux = Reglages.Lire("pastilles") && p.X >= SystemParameters.PrimaryScreenWidth - 150; if (!devoile) { if (p.Y > 1 || feux || (encoche != null && encoche.IsMouseOver)) { haut = DateTime.MaxValue; return; } if (haut == DateTime.MaxValue) haut = DateTime.Now; if ((DateTime.Now - haut).TotalMilliseconds < 200) return; devoile = true; Masquer(false); Fenetres.Reveiller(); return; }
             if (p.Y > Hauteur + (feux ? 56 : 12) && MenuVerre.Ouvert == null && !(encoche != null && encoche.IsMouseOver)) { devoile = false; haut = DateTime.MaxValue; Masquer(true); Fenetres.Reveiller(); }
         }
 
         // --- encoche ---
         void PoserEncoche()
         {
-            bool veut = Reglages.Lire("encoche"); if (veut == (encoche != null)) return; if (veut) { encoche = new Encoche(); encoche.Show(); ilot = encoche.Poignee; } else { encoche.Close(); encoche = null; ilot = IntPtr.Zero; if (etranger != IntPtr.Zero && W32.IsWindow(etranger)) Effacer(etranger, false); etranger = IntPtr.Zero; } ChercherIlot(); Dessus(); Contourner();
+            bool veut = Reglages.Lire("encoche"); if (veut == (encoche != null)) return; if (veut) { encoche = new Encoche(); encoche.Show(); Accueil.Dessus(); ilot = encoche.Poignee; } else { encoche.Close(); encoche = null; ilot = IntPtr.Zero; if (etranger != IntPtr.Zero && W32.IsWindow(etranger)) Effacer(etranger, false); etranger = IntPtr.Zero; } ChercherIlot(); Dessus(); Contourner();
         }
         // Un menu qui tomberait sous l'encoche passe de l'autre cote, comme sur le Mac.
         void Contourner()
@@ -297,13 +309,13 @@ namespace GlowUp
         // Pastille verte ou orange dans la barre tant qu'une application se sert de la camera ou du micro.
         void Surveiller()
         {
-            quiCam = Capteurs.Qui("webcam"); quiMic = Capteurs.Qui("microphone"); bool vu = quiCam != null || quiMic != null; bCapteur.Visibility = vu ? Visibility.Visible : Visibility.Collapsed; if (!vu) return; capteur.Nom = quiCam != null ? "camera" : "micro"; ((Border)bCapteur.Child).Background = Dessin.B(quiCam != null ? "#30D158" : "#FF9F0A"); bCapteur.ToolTip = (quiCam != null ? Tr._("Caméra : ") + quiCam : "") + (quiCam != null && quiMic != null ? "\n" : "") + (quiMic != null ? Tr._("Micro : ") + quiMic : "");
+            quiCam = Capteurs.Camera; quiMic = Capteurs.Micro; bool vu = quiCam != null || quiMic != null; bCapteur.Visibility = vu ? Visibility.Visible : Visibility.Collapsed; if (!vu) return; capteur.Nom = quiCam != null ? "camera" : "micro"; ((Border)bCapteur.Child).Background = Dessin.B(quiCam != null ? "#30D158" : "#FF9F0A"); bCapteur.ToolTip = (quiCam != null ? Tr._("Caméra : ") + quiCam : "") + (quiCam != null && quiMic != null ? "\n" : "") + (quiMic != null ? Tr._("Micro : ") + quiMic : "");
         }
 
         // --- integration a Windows ---
         void Installer()
         {
-            hwnd = new WindowInteropHelper(this).Handle; W32.SetWindowLong(hwnd, -20, W32.GetWindowLong(hwnd, -20) | 0x80 | 0x08000000); HwndSource.FromHwnd(hwnd).AddHook(Messages); if (Reglages.Lire("encoche")) PoserEncoche(); else ChercherIlot(); Inscrire(); W32.RegisterHotKey(hwnd, 5, 0x4003, 0x26); Fenetres.Demarrer(Dispatcher);
+            hwnd = new WindowInteropHelper(this).Handle; W32.SetWindowLong(hwnd, -20, W32.GetWindowLong(hwnd, -20) | 0x80 | 0x08000000); HwndSource.FromHwnd(hwnd).AddHook(Messages); if (Reglages.Lire("encoche")) PoserEncoche(); else ChercherIlot(); Inscrire(); W32.RegisterHotKey(hwnd, 5, 0x4003, 0x26); Fenetres.Demarrer(Dispatcher); Surveiller(); Niveaux.Regler(); Basculeur.Regler(Dispatcher); Pont.Lancer(); Doigts.Regler(Dispatcher); Demarrage.Regler();
             W32.RegisterHotKey(hwnd, 1, 0x4001, 0x20); W32.RegisterHotKey(hwnd, 2, 0x4003, 0x4C); ecoute = W32.SetWinEventHook(3, 3, IntPtr.Zero, rappel, 0, 0, 0); PremierPlan(W32.GetForegroundWindow()); CoupOeil.Installer(hwnd);
         }
         W32.APPBARDATA Donnees() { var d = new W32.APPBARDATA { hWnd = hwnd, uCallbackMessage = msgBarre, uEdge = 1 }; d.cbSize = Marshal.SizeOf(d); return d; }
@@ -345,7 +357,7 @@ namespace GlowUp
         }
 
         public BitmapSource Apercu(int w)
-        {
+        { Contraster();
             Content = null; nomApp.Text = Tr._("Explorateur"); var g = new Grid(); var f = Dessin.ImageFond(w); if (f != null) g.Children.Add(new Image { Source = f, Stretch = Stretch.None, VerticalAlignment = VerticalAlignment.Top }); racine.Height = Hauteur; racine.VerticalAlignment = VerticalAlignment.Top; g.Children.Add(racine); return Dessin.Rendu(g, w, 90);
         }
     }

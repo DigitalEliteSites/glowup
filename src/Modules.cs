@@ -79,8 +79,23 @@ namespace GlowUp
         {
             string v = Ville; Releve l; if (!releves.TryGetValue(v, out l)) releves[v] = l = new Releve(); if (l.R != vu && l.R != null) { vu = l.R; Refaire(); }
             if (Direct) { if (l.R == null) l.R = Villes.Telecharger(Adresse(v)); if (vu != l.R) { vu = l.R; Refaire(); } return; }
-            if (l.EnCours || (DateTime.Now - l.Lu).TotalMinutes < 30) return; l.EnCours = true; var d = Vue.Dispatcher;
-            Task.Run(() => Villes.Telecharger(Adresse(v))).ContinueWith(t => d.BeginInvoke(new Action(delegate { l.EnCours = false; l.Lu = t.IsFaulted ? DateTime.Now.AddMinutes(-27) : DateTime.Now; if (t.IsFaulted) return; l.R = t.Result; if (!Ferme) Battre(false); })));
+            Charger(v, l, Vue.Dispatcher, delegate { if (!Ferme) Battre(false); });
+        }
+        static void Charger(string v, Releve l, System.Windows.Threading.Dispatcher d, Action fini)
+        {
+            if (l.EnCours || (DateTime.Now - l.Lu).TotalMinutes < 30) return; l.EnCours = true;
+            Task.Run(() => Villes.Telecharger(Adresse(v))).ContinueWith(t => d.BeginInvoke(new Action(delegate { l.EnCours = false; l.Lu = t.IsFaulted ? DateTime.Now.AddMinutes(-27) : DateTime.Now; if (t.IsFaulted) return; l.R = t.Result; fini(); })));
+        }
+        // Pour l'encoche : ville, temperature, signe, ciel, maximum, minimum. Le meme releve que le widget : une seule demande par demi-heure.
+        static string Defaut { get { return Reglages.Texte("ville", Tr.Francais ? "Paris;48.8534;2.3488" : "London;51.5085;-0.1257"); } }
+        public static string[] Resume(System.Windows.Threading.Dispatcher d, Action pret)
+        {
+            string v = Defaut; Releve l; if (!releves.TryGetValue(v, out l)) releves[v] = l = new Releve(); if (d == null) { if (l.R == null) l.R = Villes.Telecharger(Adresse(v)); } else Charger(v, l, d, pret); var r = new string[6]; r[0] = v.Split(';')[0]; if (l.R == null) return r;
+            var a = (Dictionary<string, object>)l.R["current"]; var j = (Dictionary<string, object>)l.R["daily"]; var c = Ciel(Convert.ToInt32(a["weather_code"]), Convert.ToInt32(a["is_day"]) == 1); r[1] = Deg(a["temperature_2m"]); r[2] = c[0]; r[3] = c[1]; r[4] = Deg(((object[])j["temperature_2m_max"])[0]); r[5] = Deg(((object[])j["temperature_2m_min"])[0]); return r;
+        }
+        public static void ChangerVille()
+        {
+            Villes.Demander(Tr._("Ville pour la météo"), Defaut.Split(';')[0], delegate(Dictionary<string, object> v) { Reglages.Ecrire("ville", v["name"] + ";" + Convert.ToDouble(v["latitude"]).ToString("0.####", CultureInfo.InvariantCulture) + ";" + Convert.ToDouble(v["longitude"]).ToString("0.####", CultureInfo.InvariantCulture)); Encoche.Appliquer(); });
         }
         static string Deg(object o) { return Math.Round(Convert.ToDouble(o)).ToString("0") + "°"; }
         static string[] Ciel(int k, bool jour)
@@ -123,18 +138,20 @@ namespace GlowUp
     // ---------- Calendrier et date ----------
     class WCalendrier : Module
     {
-        DateTime vu; protected override string Accent { get { return "#FF3B30"; } } public override Action Clic { get { return delegate { W32.ToucheWin(0x4E); }; } }
+        DateTime vu; int mois; protected override string Accent { get { return "#FF3B30"; } } public override Action Clic { get { return delegate { W32.ToucheWin(0x4E); }; } }
         public override void Battre(bool minute) { if (vu != DateTime.Today) Repasser(); }
+        // La molette montre les autres mois ; le mois en cours revient quand la souris s'en va.
+        public override bool Defile { get { return true; } } public override void Tourner(int s) { mois = Math.Max(-1200, Math.Min(1200, mois + s)); Repasser(); } public override void Quitte() { if (mois != 0) Glisse(mois > 0 ? -1 : 1, delegate { mois = 0; Repasser(); }); }
         protected override void Dessiner()
         {
-            var a = vu = DateTime.Today; var f = Tr.C; if (Petit) { var t = Mot(a.ToString("MMMM", f).ToUpper(f), 10.5, FontWeights.SemiBold, 1); t.Foreground = T.Accent; Poser(t, 17, 16); Grille(a, 12.5, 33, 18.6); return; }
-            var j = Mot(a.ToString("dddd", f).ToUpper(f), 11.5, FontWeights.SemiBold, 1); j.Foreground = T.Accent; Poser(j, 20, 18); var n = Mot(a.Day.ToString(), 62, FontWeights.Light, 1); n.FontFamily = Police.Titre; Poser(n, 17, 28);
-            Poser(Mot(f.TextInfo.ToTitleCase(a.ToString("MMMM yyyy", f)), 12.5, FontWeights.SemiBold, .9), 20, 105); Poser(Mot(Tr._("Semaine ") + f.Calendar.GetWeekOfYear(a, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday), 11.5, FontWeights.Medium, .55), 20, 123); Grille(a, 172, 19, 19);
+            vu = DateTime.Today; var a = mois == 0 ? vu : new DateTime(vu.Year, vu.Month, 1).AddMonths(mois); var f = Tr.C; if (Petit) { var t = Mot(a.ToString(a.Year == vu.Year ? "MMMM" : "MMMM yyyy", f).ToUpper(f), 10.5, FontWeights.SemiBold, 1); t.Foreground = T.Accent; Poser(t, 17, 16); Grille(a, 12.5, 33, 18.6); return; }
+            var j = Mot(mois == 0 ? a.ToString("dddd", f).ToUpper(f) : a.Year.ToString(), 11.5, FontWeights.SemiBold, 1); j.Foreground = T.Accent; Poser(j, 20, 18); var n = Mot(mois == 0 ? a.Day.ToString() : f.TextInfo.ToTitleCase(a.ToString("MMM", f).TrimEnd('.')), mois == 0 ? 62 : 44, FontWeights.Light, 1); n.FontFamily = Police.Titre; Poser(n, 17, mois == 0 ? 28 : 39);
+            Poser(Mot(f.TextInfo.ToTitleCase(a.ToString("MMMM yyyy", f)), 12.5, FontWeights.SemiBold, .9), 20, 105); Poser(Mot(mois != 0 ? DateTime.DaysInMonth(a.Year, a.Month) + " " + Tr._("jours") : Tr._("Semaine ") + f.Calendar.GetWeekOfYear(a, CalendarWeekRule.FirstFourDayWeek, DayOfWeek.Monday), 11.5, FontWeights.Medium, .55), 20, 123); Grille(a, 172, 19, 19);
         }
         void Grille(DateTime a, double x0, double y0, double px)
         {
             for (int i = 0; i < 7; i++) Case(Tr.Lettre(i), x0 + i * px, y0, i > 4 ? .45 : .7, false, px); var d = new DateTime(a.Year, a.Month, 1); int k = ((int)d.DayOfWeek + 6) % 7, n = DateTime.DaysInMonth(a.Year, a.Month); double pas = (k + n) > 35 ? (Petit ? 15.6 : 17) : (Petit ? 18 : 20);
-            for (int j = 1; j <= n; j++, k++) Case(j.ToString(), x0 + k % 7 * px, y0 + (k / 7 + 1) * pas, k % 7 > 4 ? .5 : 1, j == a.Day, px);
+            for (int j = 1; j <= n; j++, k++) Case(j.ToString(), x0 + k % 7 * px, y0 + (k / 7 + 1) * pas, k % 7 > 4 ? .5 : 1, mois == 0 && j == a.Day, px);
         }
         void Case(string t, double x, double y, double o, bool ici, double l) { if (ici) Poser(new Ellipse { Width = 17, Height = 17, Fill = T.Accent }, x + (l - 17) / 2, y - 1.7); var b = Mot(t, 10.5, FontWeights.SemiBold, ici ? 1 : o, l, TextAlignment.Center); if (ici) b.Foreground = T.Sur; Poser(b, x, y); }
     }
@@ -152,7 +169,8 @@ namespace GlowUp
     class WHorloges : Module
     {
         static string Defaut { get { return "Paris;Romance Standard Time|" + (Tr.Francais ? "Londres" : "London") + ";GMT Standard Time|New York;Eastern Standard Time|Tokyo;Tokyo Standard Time"; } } protected override string Accent { get { return "#FF9F0A"; } }
-        string[][] Lieux()
+        int vue; protected virtual int Vues { get { return Petit ? 4 : 1; } } public override int Pages { get { return Vues; } } public override double Position { get { return vue; } } public override void Tourner(int s) { vue = Tour(vue + s, 4); Repasser(); }
+        protected string[][] Lieux()
         {
             var a = Defaut.Split('|'); var b = (F.Option.Length > 0 ? F.Option : Reglages.Texte("horloges", Defaut)).Split('|'); var r = new string[4][];
             for (int i = 0; i < 4; i++) { r[i] = (i < b.Length ? b[i] : a[i]).Split(';'); try { TimeZoneInfo.FindSystemTimeZoneById(r[i][1]); } catch (Exception e) { Journal.Noter("horloges", e.Message); r[i] = a[i].Split(';'); } } return r;
@@ -163,12 +181,12 @@ namespace GlowUp
         {
             var l = Lieux(); for (int i = 0; i < (Petit ? 1 : 4); i++)
             {
-                int n = i; yield return Article.De(Tr._("Remplacer ") + l[n][0] + "…", delegate { Villes.Demander(Tr._("Ville pour l’horloge"), l[n][0], delegate(Dictionary<string, object> v) { var x = Lieux(); x[n] = new[] { ((string)v["name"]).Replace(";", " ").Replace("|", " "), Villes.Fuseau((string)v["timezone"]) }; Changer(string.Join("|", x.Select(y => y[0] + ";" + y[1]))); }); });
+                int n = Petit ? vue : i; yield return Article.De(Tr._("Remplacer ") + l[n][0] + "…", delegate { Villes.Demander(Tr._("Ville pour l’horloge"), l[n][0], delegate(Dictionary<string, object> v) { var x = Lieux(); x[n] = new[] { ((string)v["name"]).Replace(";", " ").Replace("|", " "), Villes.Fuseau((string)v["timezone"]) }; Changer(string.Join("|", x.Select(y => y[0] + ";" + y[1]))); }); });
             }
         }
         protected override void Dessiner()
         {
-            var l = Lieux(); var ici = DateTime.Now; for (int i = 0; i < (Petit ? 1 : 4); i++)
+            var l = Lieux(); var ici = DateTime.Now; for (int i = Petit ? vue : 0; i < (Petit ? vue + 1 : 4); i++)
             {
                 var t = TimeZoneInfo.ConvertTime(ici, TimeZoneInfo.FindSystemTimeZoneById(l[i][1])); int d = (t.Date - ici.Date).Days, k = (int)Math.Round((t - ici).TotalHours); string jour = d == 0 ? Tr._("Aujourd’hui") : d > 0 ? Tr._("Demain") : Tr._("Hier"), ecart = (k >= 0 ? "+" : "−") + Math.Abs(k) + " H";
                 if (Petit) { Cadran(77.5, 61, 45, t); Poser(Mot(l[i][0], 13, FontWeights.SemiBold, 1, 135, TextAlignment.Center), 10, 111); Poser(Mot(jour + ", " + ecart, 11, FontWeights.Medium, .6, 135, TextAlignment.Center), 10, 128); continue; }
@@ -193,7 +211,7 @@ namespace GlowUp
         protected override string Accent { get { return "#34C759"; } }
         protected override string[] Palette() { return !Chanson ? null : teinte ?? new[] { "#E63A5E", "#8B2A74", "#FFFFFF", "#FFFFFF" }; }
         public override Action Clic { get { return Chanson ? (Action)null : delegate { Barre.Ouvrir("ms-settings:powersleep"); }; } }
-        public override void Molette(int sens) { if (genre != "pile") return; force = Chanson ? 2 : 1; Refaire(); }
+        public override int Pages { get { return genre == "pile" ? 2 : 1; } } public override double Position { get { return Chanson ? 0 : 1; } } public override void Tourner(int sens) { force = Chanson ? 2 : 1; Refaire(); }
         public override async void Battre(bool minute)
         {
             if (enCours || Ferme) return; enCours = true; try
@@ -234,35 +252,57 @@ namespace GlowUp
     // ---------- Photos ----------
     class WPhoto : Module
     {
-        string[] liste = { }; int n = -1; string montre; readonly Border cadre = new Border { CornerRadius = new CornerRadius(Cadre.Rayon) }; BitmapSource image; protected override string[] Palette() { return new[] { "#48484C", "#2A2A2D", "#FFFFFF", "#FFFFFF" }; }
+        string[] liste = { }; bool lu, enListe; int enCours; string attendu; readonly Pellicule film = new Pellicule(); readonly Dictionary<int, BitmapSource> images = new Dictionary<int, BitmapSource>(); readonly Dictionary<int, Brush> peintes = new Dictionary<int, Brush>(); protected override string[] Palette() { return new[] { "#48484C", "#2A2A2D", "#FFFFFF", "#FFFFFF" }; }
         static readonly string[] Types = { ".jpg", ".jpeg", ".png", ".bmp" };
-        void Lister()
+        public WPhoto() { film.Page = Page; film.Avance = p => Avance(p); film.Pose = Preparer; }
+        public override int Pages { get { return liste.Length; } } public override double Position { get { return film.R.X; } }
+        public override Action Clic { get { return delegate { if (liste.Length > 1) film.Sauter(1); }; } } public override bool Rouler(int delta) { if (liste.Length > 1) film.Rouler(delta); return true; }
+        static string[] Lister(string o)
         {
-            string o = F.Option; if (o.Length == 0) o = Directory.Exists(Fonds.Dossier) ? Fonds.Dossier : AppDomain.CurrentDomain.BaseDirectory; try { liste = File.Exists(o) ? new[] { o } : Directory.Exists(o) ? Directory.GetFiles(o).Where(f => Types.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())).OrderBy(f => f).ToArray() : new string[0]; } catch (Exception e) { Journal.Noter("photos", e.Message); liste = new string[0]; }
+            if (o.Length == 0) o = Directory.Exists(Fonds.Dossier) ? Fonds.Dossier : AppDomain.CurrentDomain.BaseDirectory; try { return File.Exists(o) ? new[] { o } : Directory.Exists(o) ? Directory.GetFiles(o).Where(f => Types.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant())).OrderBy(f => f).ToArray() : new string[0]; } catch (Exception e) { Journal.Noter("photos", e.Message); return new string[0]; }
         }
-        public override Action Clic { get { return delegate { Suivante(1); }; } } public override void Molette(int sens) { Suivante(sens); }
-        void Suivante(int s) { Lister(); if (liste.Length == 0) { montre = null; Repasser(); return; } n = n < 0 ? (DateTime.Now.DayOfYear * 7 + (int)F.X) % liste.Length : ((n + s) % liste.Length + liste.Length) % liste.Length; Charger(); }
+        // Le dossier est relu toutes les cinq minutes, sans faire attendre l'ecran ; la photo affichee ne change pas pour autant.
+        void Relire()
+        {
+            string o = F.Option; if (WMeteo.Direct) { Recevoir(Lister(o)); return; } if (enListe) return; enListe = true; var d = Vue.Dispatcher; Task.Run(() => Lister(o)).ContinueWith(t => d.BeginInvoke(new Action(delegate { enListe = false; if (!Ferme) { if (o == F.Option) Recevoir(t.Result); else Relire(); } })));
+        }
+        void Recevoir(string[] l)
+        {
+            bool premier = !lu; lu = true; if (!premier && l.SequenceEqual(liste)) return; string vue = attendu ?? (liste.Length > 0 ? liste[Tour(film.But, liste.Length)] : null); attendu = null; liste = l; images.Clear(); peintes.Clear(); int n = vue == null ? -1 : Array.IndexOf(liste, vue); film.R.Poser(n >= 0 ? n : liste.Length == 0 ? 0 : (DateTime.Now.DayOfYear * 7 + (int)F.X) % liste.Length); Repasser(); Preparer();
+        }
         // Une autre photo toutes les demi-heures.
-        public override void Battre(bool minute) { if (n < 0) Suivante(0); else if (minute && DateTime.Now.Minute % 30 == 0 && liste.Length > 1) Suivante(1); }
-        void Charger()
+        public override void Battre(bool minute) { if (!lu) Relire(); else if (minute) { if (DateTime.Now.Minute % 30 == 0 && liste.Length > 1 && !Vue.IsMouseOver) film.Sauter(1); if (DateTime.Now.Minute % 5 == 0) Relire(); } }
+        Brush Page(int p)
         {
-            string f = liste[n]; if (f == montre) return; int l = (int)(Math.Max(L, H) * 1.6); if (WMeteo.Direct) { image = Ouvrir(f, l); montre = f; Repasser(); return; } var d = Vue.Dispatcher;
-            Task.Run(() => Ouvrir(f, l)).ContinueWith(t => d.BeginInvoke(new Action(delegate { if (Ferme) return; if (t.IsFaulted) { Journal.Noter("photo", t.Exception.InnerException.Message); return; } image = t.Result; montre = f; Repasser(); cadre.BeginAnimation(UIElement.OpacityProperty, Ui.Anim(.25, 1, 350)); })));
+            if (liste.Length == 0) return null; int n = Tour(p, liste.Length); Brush b; if (peintes.TryGetValue(n, out b)) return b; BitmapSource i; if (images.TryGetValue(n, out i)) { b = i == null ? T.Trait : Image(i); b.Freeze(); peintes[n] = b; return b; } Charger(n); return WMeteo.Direct ? Page(p) : null;
         }
-        // Les photos de telephone portent leur sens dans leurs informations : on les redresse.
-        static BitmapSource Ouvrir(string f, int large)
+        // Les voisines sont pretes d'avance : la photo suivante est deja la quand on fait defiler. Les plus loin sont oubliees.
+        void Preparer()
         {
-            int angle = 0; using (var s = File.OpenRead(f)) try { var m = BitmapFrame.Create(s, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Metadata as BitmapMetadata; object o = m == null ? null : m.GetQuery("/app1/ifd/{ushort=274}"); if (o is ushort) angle = (ushort)o == 6 ? 90 : (ushort)o == 3 ? 180 : (ushort)o == 8 ? 270 : 0; } catch (Exception e) { System.Diagnostics.Debug.WriteLine(e.Message); }
+            if (liste.Length == 0 || Ferme) return; int ici = film.But; var garde = new HashSet<int>(); for (int k = -2; k <= 2; k++) garde.Add(Tour(ici + k, liste.Length)); foreach (var k in images.Keys.Where(k => !garde.Contains(k)).ToList()) { images.Remove(k); peintes.Remove(k); } if (Essai) return; foreach (int k in new[] { 0, 1, -1 }) { int n = Tour(ici + k, liste.Length); if (!images.ContainsKey(n)) Charger(n); }
+        }
+        readonly HashSet<int> demandes = new HashSet<int>();
+        void Charger(int n)
+        {
+            if (WMeteo.Direct) { images[n] = Ouvrir(liste[n], L, H); return; } if (enCours > 1 || !demandes.Add(n)) return; enCours++; var l = liste; string f = l[n]; double w = L, h = H; bool premiere = images.Count == 0; var d = Vue.Dispatcher;
+            Task.Run(() => Ouvrir(f, w, h)).ContinueWith(t => d.BeginInvoke(new Action(delegate { enCours--; demandes.Remove(n); if (Ferme) return; if (l != liste || w != L || h != H) { film.InvalidateVisual(); return; } if (t.IsFaulted) Journal.Noter("photo", t.Exception.InnerException.Message); images[n] = t.IsFaulted ? null : t.Result; film.InvalidateVisual(); if (premiere) film.BeginAnimation(UIElement.OpacityProperty, Ui.Anim(.25, 1, 350)); if (!film.R.Marche) Preparer(); })));
+        }
+        // Lue juste a la taille du widget : legere en memoire, et nette. Les photos de telephone portent leur sens dans leurs informations : on les redresse.
+        static BitmapSource Ouvrir(string f, double l, double h)
+        {
+            int angle = 0; double pw = 0, ph = 0; using (var s = File.OpenRead(f)) try { var t = BitmapFrame.Create(s, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); pw = t.PixelWidth; ph = t.PixelHeight; var m = t.Metadata as BitmapMetadata; object o = m == null ? null : m.GetQuery("/app1/ifd/{ushort=274}"); if (o is ushort) angle = (ushort)o == 6 ? 90 : (ushort)o == 3 ? 180 : (ushort)o == 8 ? 270 : 0; } catch (Exception e) { System.Diagnostics.Debug.WriteLine(e.Message); }
+            bool couche = angle % 180 != 0; double lw = couche ? h : l, lh = couche ? l : h; int large = pw > 0 && ph > 0 ? (int)Math.Ceiling(Math.Min(pw, 1.06 * Math.Max(lw, lh * pw / ph))) : (int)(Math.Max(l, h) * 1.6);
             var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = large; b.UriSource = new Uri(f); b.EndInit(); b.Freeze(); if (angle == 0) return b; var r = new TransformedBitmap(b, new RotateTransform(angle)); r.Freeze(); return r;
         }
+        double la, ha;
         protected override void Dessiner()
         {
-            cadre.Width = L; cadre.Height = H; if (cadre.Parent != null) ((Panel)cadre.Parent).Children.Remove(cadre); if (montre == null || image == null) { Poser(new Sym("photo", 34, T.Encre), L / 2 - 17, H / 2 - 28); Poser(Mot(n >= 0 || liste.Length > 0 ? "" : Tr._("Clic droit pour choisir"), 11.5, FontWeights.Medium, .7, L, TextAlignment.Center), 0, H / 2 + 14); return; } cadre.Background = Image(image); Poser(cadre, 0, 0);
+            if (la != L || ha != H) { la = L; ha = H; images.Clear(); } peintes.Clear(); film.Width = L; film.Height = H; if (film.Parent != null) ((Panel)film.Parent).Children.Remove(film); if (liste.Length == 0) { Poser(new Sym("photo", 34, T.Encre), L / 2 - 17, H / 2 - 28); Poser(Mot(lu ? Tr._("Clic droit pour choisir") : "", 11.5, FontWeights.Medium, .7, L, TextAlignment.Center), 0, H / 2 + 14); return; } Poser(film, 0, 0); film.InvalidateVisual();
         }
-        void Prendre(string o) { n = -1; montre = null; Changer(o); }
+        void Prendre(string o) { lu = false; liste = new string[0]; images.Clear(); Changer(o); }
         public override IEnumerable<Article> Options()
         {
-            yield return Article.De(Tr._("Photo suivante"), delegate { Suivante(1); });
+            yield return Article.De(Tr._("Photo suivante"), delegate { film.Sauter(1); });
             yield return Article.De(Tr._("Choisir une photo…"), delegate { var d = new Microsoft.Win32.OpenFileDialog { Filter = Tr._("Images|*.jpg;*.jpeg;*.png;*.bmp"), Title = Tr._("Choisir une photo") }; if (d.ShowDialog() == true) Prendre(d.FileName); });
             yield return Article.De(Tr._("Choisir un dossier de photos…"), delegate { using (var d = new WF.FolderBrowserDialog { Description = Tr._("Dossier dont les photos défilent"), ShowNewFolderButton = false, SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) }) if (d.ShowDialog() == WF.DialogResult.OK) Prendre(d.SelectedPath); });
         }
@@ -274,6 +314,7 @@ namespace GlowUp
     {
         List<string> Lignes { get { return F.Option.Length > 0 ? F.Option.Split('\n').Skip(1).ToList() : Essai ? new List<string> { "x" + Tr._("Appeler maman"), "-" + Tr._("Faire les courses"), "-" + Tr._("Payer internet"), "-" + Tr._("Réviser une heure") } : new List<string>(); } } string Titre { get { return F.Option.Length > 0 ? F.Option.Split('\n')[0] : Tr._("À faire"); } }
         void Garder(string t, IEnumerable<string> l) { Changer(string.Join("\n", new[] { t }.Concat(l))); }
+        int feuille; int Places { get { return Grand ? 9 : Petit ? 4 : 5; } } public override int Pages { get { return Math.Max(1, (Lignes.Count + Places - 1) / Places); } } public override double Position { get { return Tour(feuille, Pages); } } public override void Tourner(int s) { feuille = Tour(feuille + s, Pages); Repasser(); }
         public override Action Clic { get { return Ecrire; } }
         void Ecrire()
         {
@@ -284,13 +325,13 @@ namespace GlowUp
         protected override void Dessiner()
         {
             var l = Lignes; int reste = l.Count(x => x[0] != 'x'); bool cote = !Petit && !Grand; var t = Mot(Titre, 13.5, FontWeights.Bold, 1, cote ? 96 : L - 70, TextAlignment.Left); t.Foreground = T.Accent; Poser(t, 17, cote ? 112 : 17); var n = Mot(reste.ToString(), cote ? 34 : 20, FontWeights.SemiBold, 1, 44, cote ? TextAlignment.Left : TextAlignment.Right); n.FontFamily = Police.Titre; Poser(n, cote ? 17 : L - 61, cote ? 14 : 12);
-            double x0 = cote ? 118 : 13, y = cote ? 15 : 44, large = L - x0 - 12; int places = Grand ? 9 : cote ? 5 : 4; if (l.Count == 0) { var v = Mot(Tr._("Clique pour écrire ta liste"), 12, FontWeights.Medium, .55, large - 6, TextAlignment.Left); v.TextWrapping = TextWrapping.Wrap; Poser(v, x0 + 4, y + 4); return; }
-            for (int i = 0; i < Math.Min(places, l.Count); i++)
+            double x0 = cote ? 118 : 13, y = cote ? 15 : 44, large = L - x0 - 12; int places = Places, debut = Tour(feuille, Pages) * places; if (l.Count == 0) { var v = Mot(Tr._("Clique pour écrire ta liste"), 12, FontWeights.Medium, .55, large - 6, TextAlignment.Left); v.TextWrapping = TextWrapping.Wrap; Poser(v, x0 + 4, y + 4); return; }
+            for (int i = debut; i < Math.Min(debut + places, l.Count); i++)
             {
                 int k = i; bool fait = l[i][0] == 'x'; var g = new Grid { Width = large, Height = 24 }; g.Children.Add(new Border { Width = 15, Height = 15, CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0), BorderThickness = new Thickness(1.5), BorderBrush = fait ? T.Accent : T.Trait, Background = fait ? T.Accent : Brushes.Transparent, Child = fait ? new Sym("fait", 11, T.Sur) : null });
-                var m = Mot(l[i].Substring(1), 12, FontWeights.Medium, fait ? .45 : 1); m.Margin = new Thickness(25, 0, 4, 0); m.VerticalAlignment = VerticalAlignment.Center; if (fait) m.TextDecorations = TextDecorations.Strikethrough; g.Children.Add(m); Poser(Touche(g, large, 24, 8, delegate { var z = Lignes; z[k] = (z[k][0] == 'x' ? "-" : "x") + z[k].Substring(1); Garder(Titre, z); }), x0, y + i * (Grand ? 29 : 25));
+                var m = Mot(l[i].Substring(1), 12, FontWeights.Medium, fait ? .45 : 1); m.Margin = new Thickness(25, 0, 4, 0); m.VerticalAlignment = VerticalAlignment.Center; if (fait) m.TextDecorations = TextDecorations.Strikethrough; g.Children.Add(m); Poser(Touche(g, large, 24, 8, delegate { var z = Lignes; z[k] = (z[k][0] == 'x' ? "-" : "x") + z[k].Substring(1); Garder(Titre, z); }), x0, y + (i - debut) * (Grand ? 29 : 25));
             }
-            if (l.Count > places && Grand) Poser(Mot("+ " + (l.Count - places), 11.5, FontWeights.Medium, .55), 20, y + places * 29 - 4);
+            if (l.Count > debut + places && Grand) Poser(Mot("+ " + (l.Count - debut - places), 11.5, FontWeights.Medium, .55), 20, y + places * 29 - 4);
         }
     }
 

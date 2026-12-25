@@ -43,6 +43,7 @@ namespace GlowUp
         public static RECT Cadre(IntPtr h) { RECT r; if (DwmGetWindowAttribute(h, 9, out r, 16) != 0) GetWindowRect(h, out r); else if (Echelle > 1) r = new RECT { L = Reel(r.L), T = Reel(r.T), R = Reel(r.R), B = Reel(r.B) }; return r; }
         // DWM et la souris parlent en vrais pixels ; le reste de GlowUp en pixels a 100 %.
         public static readonly double Echelle = Mesurer(); public static int Reel(int v) { return (int)Math.Round(v / Echelle); }
+        [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
         [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr d, int i);
         static double Mesurer() { IntPtr d = GetDC(IntPtr.Zero); double vrai = GetDeviceCaps(d, 118), vu = GetDeviceCaps(d, 8); ReleaseDC(IntPtr.Zero, d); return vu > 0 && vrai > vu ? vrai / vu : 1; }
     }
@@ -57,16 +58,24 @@ namespace GlowUp
             Cible = h; W32.GetWindowThreadProcessId(h, out pid); CreateHandle(new WF.CreateParams { Caption = "GlowUp - pastilles", Style = unchecked((int)0x80000000), ExStyle = 0x08080080, X = -200, Y = -200, Width = 10, Height = 10 });
             attente.Tick += delegate { attente.Stop(); if (sur == 1 && appui < 0) { var r = cadre; int x = CentreX(1), y = haut; Fenetres.Dire(delegate { MenuFenetre.Ouvrir(Cible, x - 14, y + 4); }); } };
         }
-        public void Dispose() { attente.Dispose(); DestroyHandle(); }
+        public void Dispose() { Pastilles.Garder(Cible, null); attente.Dispose(); DestroyHandle(); }
         int L { get { return gauche; } } // largeur couverte, depuis le bord droit
 
+        // L'Explorateur et le Terminal ne repondent pas eux-memes : c'est une petite fenetre cachee dans leur barre de titre qui sait ou sont les boutons.
+        IntPtr titre; IntPtr Interieure(int y)
+        {
+            int x = cadre.R - 20, reste = 8; IntPtr r = IntPtr.Zero; W32.EnumChildWindows(Cible, delegate(IntPtr k, IntPtr l) { W32.RECT z; if (!W32.IsWindowVisible(k) || !W32.GetWindowRect(k, out z) || x < z.L || x >= z.R || y < z.T || y >= z.B) return true; if (Toucher(k, x, y) == 20) { r = k; return false; } return --reste > 0; }, IntPtr.Zero); return r;
+        }
+        int Chercher(IntPtr q, int y, out int min, out int fx)
+        {
+            min = int.MaxValue; fx = 0; int vide = 0; bool f = false; for (int x = cadre.R - 3; x > cadre.R - 260 && x > cadre.L; x -= 4) { int t = Toucher(q, x, y); if (t == -999) return -1; if (t == 8 || t == 9 || t == 20) { min = x; vide = 0; if (t == 20 && !f) { f = true; fx = x - 12; } } else if (f && ++vide > 3) break; else if (!f && cadre.R - x > 90) break; } return f ? 1 : 0;
+        }
         static int Toucher(IntPtr h, int x, int y) { IntPtr r; return W32.SendMessageTimeout(h, 0x84, IntPtr.Zero, new IntPtr((y << 16) | (x & 0xFFFF)), 2, 60, out r) == IntPtr.Zero ? -999 : (int)r.ToInt64(); }
         // Demande a la fenetre elle-meme ou sont ses boutons (reduire 8, agrandir 9, fermer 20).
         bool Mesurer()
         {
-            if ((DateTime.Now - rate).TotalSeconds < (essais > 4 ? 30 : 1.2)) return false; cadre = W32.Cadre(Cible); int y = cadre.T + 12, min = int.MaxValue, fx = 0, vide = 0; bool f = false;
-            for (int x = cadre.R - 3; x > cadre.R - 260 && x > cadre.L; x -= 4) { int t = Toucher(Cible, x, y); if (t == -999) { rate = DateTime.Now; essais++; return false; } if (t == 8 || t == 9 || t == 20) { min = x; vide = 0; if (t == 20 && !f) { f = true; fx = x - 12; } } else if (f && ++vide > 3) break; }
-            if (!f) { rate = DateTime.Now; essais++; return false; } while (min > cadre.L && Array.IndexOf(new[] { 8, 9, 20 }, Toucher(Cible, min - 1, y)) >= 0) min--; int b = cadre.T + 12; while (b < cadre.T + 64 && Toucher(Cible, fx, b) == 20) b += 2;
+            if ((DateTime.Now - rate).TotalSeconds < (essais > 4 ? 30 : 1.2)) return false; cadre = W32.Cadre(Cible); int y = cadre.T + 12, min, fx; titre = Cible; int n = Chercher(titre, y, out min, out fx); if (n == 0 && (titre = Interieure(y)) != IntPtr.Zero) n = Chercher(titre, y, out min, out fx);
+            if (n <= 0) { rate = DateTime.Now; essais++; return false; } while (min > cadre.L && Array.IndexOf(new[] { 8, 9, 20 }, Toucher(titre, min - 1, y)) >= 0) min--; int b = cadre.T + 12; while (b < cadre.T + 64 && Toucher(titre, fx, b) == 20) b += 2;
             gauche = cadre.R - min; haut = Math.Max(22, b - cadre.T);
             // Les fenetres classiques repondent avec des boutons plus etroits que ceux dessines par Windows : on prend alors la zone qu'il annonce.
             W32.RECT bt, w; if (W32.DwmGetWindowAttribute(Cible, 5, out bt, 16) == 0 && W32.GetWindowRect(Cible, out w)) { bt.L = W32.Reel(bt.L); bt.B = W32.Reel(bt.B); int large = cadre.R - w.L - bt.L; if (large > gauche && large < gauche * 1.6) { gauche = large; haut = Math.Max(22, Math.Min(40, w.T + bt.B - cadre.T)); } } zoome = W32.IsZoomed(Cible); int st = W32.GetWindowLong(Cible, -16); reduit = (st & 0x20000) != 0; agrandit = (st & 0x10000) != 0; mesure = true; essais = 0; colonne = null; return true;
@@ -80,7 +89,7 @@ namespace GlowUp
                 try { using (var b = new Bitmap(1, n, PixelFormat.Format32bppRgb)) { using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, cadre.T, 0, 0, new Size(1, n)); for (int i = 0; i < n; i++) { c[i] = b.GetPixel(0, i); if (i > 2) v += Math.Abs(c[i].R - c[i - 1].R) + Math.Abs(c[i].G - c[i - 1].G) + Math.Abs(c[i].B - c[i - 1].B); } } } catch (System.ComponentModel.Win32Exception) { return; }
                 if (v < note) { note = v; mieux = c; }
             }
-            echantillon = DateTime.Now; if (mieux == null) return; mieux[0] = mieux[Math.Min(3, n - 1)]; mieux[1] = mieux[0]; mieux[2] = mieux[0]; colonne = mieux;
+            echantillon = DateTime.Now; if (mieux == null) return; mieux[0] = mieux[Math.Min(3, n - 1)]; mieux[1] = mieux[0]; mieux[2] = mieux[0]; colonne = mieux; if (!actif) repos = mieux;
         }
         int CentreX(int i) { return W32.Cadre(Cible).R - 20 - Pas * (2 - i); } // 0 reduire, 1 agrandir, 2 fermer : meme ordre que Windows
 
@@ -92,8 +101,19 @@ namespace GlowUp
             if (colonne == null || (vie > 280 && (change || age > (vie < 1800 ? 250 : premier ? 900 : 4000)))) Echantillonner();
             if (colonne == null) { Cacher(); return; } Peindre(); Placer();
         }
+        // Une fenetre deja connue passe devant : ses pastilles la suivent dans la meme image, sans attendre le prochain tour.
+        public void Devancer() { if (!mesure || colonne == null || W32.IsIconic(Cible) || !W32.IsWindowVisible(Cible) || W32.IsZoomed(Cible) != zoome) return; actif = true; cadre = W32.Cadre(Cible); Peindre(); Placer(); }
+        // Pour une fenetre jamais vue (cachee derriere une autre) : la place de ses boutons et la couleur de sa barre, sans la montrer.
+        public void Etudier()
+        {
+            if (!mesure && !Mesurer()) return; if (colonne == null)
+            {
+                W32.RECT w; if (!W32.GetWindowRect(Cible, out w) || w.R - w.L < 60 || w.B - w.T < 60) return; int x = cadre.R - w.L - gauche - 7; var c = new Color[haut]; using (var b = new Bitmap(w.R - w.L, w.B - w.T, PixelFormat.Format32bppRgb)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); bool ok = W32.PrintWindow(Cible, dc, 2); g.ReleaseHdc(dc); if (!ok) return; } if (x < 0 || x >= b.Width) return; for (int i = 0; i < haut; i++) c[i] = b.GetPixel(x, Math.Min(b.Height - 1, Math.Max(3, i) + cadre.T - w.T)); } colonne = c; echantillon = DateTime.MinValue;
+            }
+            if (dessine == null) Peindre();
+        }
         public void Bouger() { if (!montree || W32.IsZoomed(Cible) != zoome) return; cadre = W32.Cadre(Cible); Placer(); }
-        void Cacher() { if (!montree) return; montree = false; W32.ShowWindow(Handle, 0); }
+        void Cacher() { if (!montree && !W32.IsWindowVisible(Handle)) return; montree = false; W32.ShowWindow(Handle, 0); }
         public void Disparaitre() { Cacher(); }
         int Sous0 { get { return Barre.Devoilee && Immersion.Contient(Cible) ? Barre.Hauteur : 0; } } // en plein ecran, elles descendent avec la barre
         void Placer()
@@ -106,7 +126,21 @@ namespace GlowUp
         void Peindre()
         {
             string k = actif + "|" + survol + "|" + sur + "|" + appui + "|" + gauche + "x" + haut + "|" + zoome; int s = 0; foreach (var c in colonne) s = s * 31 + c.ToArgb(); k += "|" + s; if (k == dessine) return; dessine = k; int l = gauche, h = haut - (zoome ? 0 : 1);
-            using (var b = new Bitmap(l, h, PixelFormat.Format32bppPArgb))
+            using (var b = Dessiner(colonne))
+            {
+                if (!survol) { var r = actif ? Repos() : null; Pastilles.Garder(Cible, new Pastilles { Image = r == null ? (Bitmap)b.Clone() : Dessiner(r), Large = l, Haut = h, Bord = zoome ? 0 : 1 }); }
+                IntPtr e = W32.GetDC(IntPtr.Zero), dc = W32.CreateCompatibleDC(e), hb = b.GetHbitmap(Color.FromArgb(0)), av = W32.SelectObject(dc, hb); try { var p = new W32.POINT { X = cadre.R - gauche - (zoome ? 0 : 1), Y = cadre.T + (zoome ? 0 : 1) + Sous0 }; var t = new W32.TAILLE2 { L = l, H = h }; var z = new W32.POINT(); var f = new W32.FONDU { alpha = 255, format = 1 }; W32.UpdateLayeredWindow(Handle, e, ref p, ref t, dc, ref z, 0, ref f, 2); }
+                finally { W32.SelectObject(dc, av); W32.DeleteObject(hb); W32.DeleteDC(dc); W32.ReleaseDC(IntPtr.Zero, e); }
+            }
+        }
+        // Sur une miniature, la fenetre n'est plus devant : sa barre a sa couleur « au repos ». Vue une fois, on s'en souvient ; sinon, un fond Mica devient toujours ce gris-la.
+        Color[] repos; Color[] Repos()
+        {
+            if (repos != null && repos.Length == colonne.Length) return repos; int m; if (W32.DwmGetWindowAttribute(Cible, 38, out m, 4) != 0 || m < 2 || W32.Classe(Cible).StartsWith("Chrome_")) return null; var c = colonne[colonne.Length / 2]; var f = .3 * c.R + .59 * c.G + .11 * c.B < 140 ? Color.FromArgb(32, 32, 32) : Color.FromArgb(243, 243, 243); var r = new Color[colonne.Length]; for (int i = 0; i < r.Length; i++) r[i] = f; return r;
+        }
+        Bitmap Dessiner(Color[] colonne)
+        {
+            int l = gauche, h = haut - (zoome ? 0 : 1); var b = new Bitmap(l, h, PixelFormat.Format32bppPArgb);
             {
                 using (var g = Graphics.FromImage(b))
                 {
@@ -123,9 +157,8 @@ namespace GlowUp
                             else { g.FillPolygon(r, new[] { new PointF(cx - 3.2f, cy - 3.2f), new PointF(cx + 1.6f, cy - 3.2f), new PointF(cx - 3.2f, cy + 1.6f) }); g.FillPolygon(r, new[] { new PointF(cx + 3.2f, cy + 3.2f), new PointF(cx - 1.6f, cy + 3.2f), new PointF(cx + 3.2f, cy - 1.6f) }); }
                     }
                 }
-                IntPtr e = W32.GetDC(IntPtr.Zero), dc = W32.CreateCompatibleDC(e), hb = b.GetHbitmap(Color.FromArgb(0)), av = W32.SelectObject(dc, hb); try { var p = new W32.POINT { X = cadre.R - gauche - (zoome ? 0 : 1), Y = cadre.T + (zoome ? 0 : 1) + Sous0 }; var t = new W32.TAILLE2 { L = l, H = h }; var z = new W32.POINT(); var f = new W32.FONDU { alpha = 255, format = 1 }; W32.UpdateLayeredWindow(Handle, e, ref p, ref t, dc, ref z, 0, ref f, 2); }
-                finally { W32.SelectObject(dc, av); W32.DeleteObject(hb); W32.DeleteDC(dc); W32.ReleaseDC(IntPtr.Zero, e); }
             }
+            return b;
         }
         int Sous(int x, int y) { for (int i = 0; i < 3; i++) if (Math.Abs(x - (gauche - 20 - Pas * (2 - i))) <= 10 && y - haut / 2 <= 12 && (haut / 2 - y <= 12 || cadre.T <= 0)) return i; return -1; } // tout en haut de l'ecran, pousser la souris contre le bord suffit
         protected override void WndProc(ref WF.Message m)
@@ -145,13 +178,34 @@ namespace GlowUp
         }
         void Agir(int i)
         {
-            if (i == 2) W32.PostMessage(Cible, 0x112, new IntPtr(0xF060), IntPtr.Zero); else if (i == 0 && reduit) { Cacher(); Fenetres.Dire(delegate { Genie.Reduire(Cible); }); } else if (i == 1 && agrandit) { bool alt = (W32.GetAsyncKeyState(0x12) & 0x8000) != 0; Fenetres.Dire(delegate { if (alt) W32.ShowWindow(Cible, W32.IsZoomed(Cible) ? 9 : 3); else Immersion.Basculer(Cible); }); }
+            if (i == 2) W32.PostMessage(Cible, 0x112, new IntPtr(0xF060), IntPtr.Zero); else if (i == 0 && reduit) { Fenetres.Dire(delegate { Genie.Reduire(Cible); }); } else if (i == 1 && agrandit) { bool alt = (W32.GetAsyncKeyState(0x12) & 0x8000) != 0; Fenetres.Dire(delegate { if (alt) W32.ShowWindow(Cible, W32.IsZoomed(Cible) ? 9 : 3); else Immersion.Basculer(Cible); }); }
         }
+    }
+
+    // Le dernier dessin des pastilles de chaque fenetre : « Toutes les fenetres » et l'animation du Dock le reposent sur leurs images, sinon les boutons de Windows y reviendraient.
+    class Pastilles
+    {
+        public Bitmap Image; public int Large, Haut, Bord; static readonly Dictionary<IntPtr, Pastilles> toutes = new Dictionary<IntPtr, Pastilles>();
+        public static void Garder(IntPtr h, Pastilles p) { lock (toutes) { Pastilles a; if (toutes.TryGetValue(h, out a)) a.Image.Dispose(); if (p == null) toutes.Remove(h); else toutes[h] = p; } }
+        public static bool Connait(IntPtr h) { lock (toutes) return toutes.ContainsKey(h); }
+        // Une copie, a rendre par celui qui la prend.
+        public static Pastilles De(IntPtr h) { if (!Reglages.Lire("pastilles")) return null; lock (toutes) { Pastilles p; return toutes.TryGetValue(h, out p) ? new Pastilles { Image = (Bitmap)p.Image.Clone(), Large = p.Large, Haut = p.Haut, Bord = p.Bord } : null; } }
+    }
+
+    // Une petite fenetre transparente hors de l'ecran, que Windows recopie sur la vignette d'une autre.
+    class Calque : WF.NativeWindow, IDisposable
+    {
+        public Calque(Bitmap b)
+        {
+            CreateHandle(new WF.CreateParams { Caption = "GlowUp - calque", Style = unchecked((int)0x80000000), ExStyle = 0x080800A0, X = -30000, Y = -30000, Width = b.Width, Height = b.Height });
+            IntPtr e = W32.GetDC(IntPtr.Zero), dc = W32.CreateCompatibleDC(e), hb = b.GetHbitmap(Color.FromArgb(0)), av = W32.SelectObject(dc, hb); try { var p = new W32.POINT { X = -30000, Y = -30000 }; var t = new W32.TAILLE2 { L = b.Width, H = b.Height }; var z = new W32.POINT(); var f = new W32.FONDU { alpha = 255, format = 1 }; W32.UpdateLayeredWindow(Handle, e, ref p, ref t, dc, ref z, 0, ref f, 2); } finally { W32.SelectObject(dc, av); W32.DeleteObject(hb); W32.DeleteDC(dc); W32.ReleaseDC(IntPtr.Zero, e); } W32.ShowWindow(Handle, 8);
+        }
+        public void Dispose() { DestroyHandle(); }
     }
 
     static class Fenetres
     {
-        static Thread fil; static WF.Control pont; static Dispatcher interface_; static readonly Dictionary<IntPtr, Feux> feux = new Dictionary<IntPtr, Feux>(); static readonly Dictionary<uint, IntPtr> ecoutes = new Dictionary<uint, IntPtr>(); static readonly W32.WinEventProc rappel = Evenement; static readonly W32.CrochetProc souris = Souris; static IntPtr h1, h2, crochet; static bool avale, laisser, prevu; static volatile bool pastilles, clic; static IntPtr devant; static readonly uint moi = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        static Thread fil; static WF.Control pont; static Dispatcher interface_; static readonly Dictionary<IntPtr, Feux> feux = new Dictionary<IntPtr, Feux>(); static readonly Dictionary<uint, IntPtr> ecoutes = new Dictionary<uint, IntPtr>(); static readonly W32.WinEventProc rappel = Evenement; static readonly W32.CrochetProc souris = Souris; static IntPtr h1, h2, crochet; static bool avale, laisser, prevu; static WF.Timer suite; static IntPtr passe; static int tours; static volatile bool pastilles, clic; static IntPtr devant; static readonly uint moi = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         public static void Dire(Action a) { if (interface_ != null) interface_.BeginInvoke(new Action(delegate { try { a(); } catch (Exception e) { Journal.Noter("fenetres", e); } })); }
 
         public static void Demarrer(Dispatcher d)
@@ -159,7 +213,10 @@ namespace GlowUp
             interface_ = d; Regler(); fil = new Thread(delegate()
             {
                 pont = new WF.Control(); var h = pont.Handle; WF.Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { Journal.Noter("pastilles", e.Exception); }; h1 = W32.SetWinEventHook(3, 3, IntPtr.Zero, rappel, 0, 0, 0); h2 = W32.SetWinEventHook(0x16, 0x17, IntPtr.Zero, rappel, 0, 0, 0);
-                var t = new WF.Timer { Interval = 300 }; t.Tick += delegate { Revoir(); }; t.Start(); WF.Application.Run(); t.Dispose(); foreach (var f in feux.Values) f.Dispose(); feux.Clear(); foreach (var e in ecoutes.Values) W32.UnhookWinEvent(e); W32.UnhookWinEvent(h1); W32.UnhookWinEvent(h2); if (crochet != IntPtr.Zero) W32.UnhookWindowsHookEx(crochet); pont.Dispose();
+                var t = new WF.Timer { Interval = 300 }; t.Tick += delegate { Revoir(); }; t.Start();
+                // Windows annonce qu'une fenetre passe devant un peu avant de la monter vraiment : on suit de pres pendant ce court instant.
+                suite = new WF.Timer { Interval = 15 }; suite.Tick += delegate { Feux f; if (++tours > 14 || W32.GetForegroundWindow() != passe || !feux.TryGetValue(passe, out f)) { suite.Stop(); return; } f.Devancer(); };
+                WF.Application.Run(); t.Dispose(); suite.Dispose(); foreach (var f in feux.Values) f.Dispose(); feux.Clear(); foreach (var e in ecoutes.Values) W32.UnhookWinEvent(e); W32.UnhookWinEvent(h1); W32.UnhookWinEvent(h2); if (crochet != IntPtr.Zero) W32.UnhookWindowsHookEx(crochet); pont.Dispose();
             }) { IsBackground = true, Name = "fenetres", Priority = ThreadPriority.AboveNormal }; fil.SetApartmentState(ApartmentState.STA); fil.Start();
         }
         public static void Regler() { pastilles = Reglages.Lire("pastilles"); clic = Reglages.Lire("clicbureau"); }
@@ -168,41 +225,56 @@ namespace GlowUp
 
         static void Evenement(IntPtr k, uint e, IntPtr h, int o, int c, uint t, uint ms)
         {
-            if (e == 0x800B) { Feux f; if (o == 0 && c == 0 && h != IntPtr.Zero && feux.TryGetValue(h, out f)) f.Bouger(); return; } if (prevu) return; prevu = true; pont.BeginInvoke(new Action(delegate { prevu = false; Revoir(); }));
+            if (e == 0x800B) { Feux f; if (o == 0 && c == 0 && h != IntPtr.Zero && feux.TryGetValue(h, out f)) f.Bouger(); return; } Feux q; if (pastilles && h != IntPtr.Zero && feux.TryGetValue(h, out q)) try { if (e == 0x16) q.Disparaitre(); else if (!SansTitre(h)) { q.Devancer(); if (e == 3) { passe = h; tours = 0; suite.Start(); } } } catch (Exception x) { Journal.Noter("pastilles", x); } if (prevu) return; prevu = true; pont.BeginInvoke(new Action(delegate { prevu = false; Revoir(); }));
         }
+
+        // Les fenetres cachees derriere d'autres n'ont peut-etre jamais eu leurs pastilles : on les prepare, puis on previent.
+        public static void Etudier(List<IntPtr> l, Action fini)
+        {
+            if (pont == null || !pastilles) return; try { pont.BeginInvoke(new Action(delegate { foreach (var h in l) try { if (!W32.IsWindow(h) || SansTitre(h) || (W32.GetWindowLong(h, -16) & 0x000B0000) == 0) continue; Feux f; if (!feux.TryGetValue(h, out f)) feux[h] = f = new Feux(h); f.Etudier(); } catch (Exception e) { Journal.Noter("pastilles", e); } Dire(fini); })); } catch (InvalidOperationException) { }
+        }
+
+        // Une video en plein ecran n'a plus de barre de titre : ses pastilles s'effacent avec elle.
+        static bool SansTitre(IntPtr h) { return (W32.GetWindowLong(h, -16) & 0x00C00000) != 0x00C00000 && Immersion.Remplit(W32.Cadre(h)); }
 
         // Regarde les fenetres visibles, de la plus haute a la plus basse, et s'arrete a la premiere qui cache toutes les autres.
         static void Revoir()
         {
             try
             {
-                var vues = new List<IntPtr>(); bool couvert = false; var ecran = WF.Screen.PrimaryScreen; var zone = ecran.WorkingArea; IntPtr premier = W32.GetForegroundWindow(); uint pp; W32.GetWindowThreadProcessId(premier, out pp); if (pp == moi) premier = devant; else devant = premier; // un menu de GlowUp ne grise pas la fenetre en cours
+                var vues = new List<IntPtr>(); bool couvert = false, dossiers = false; var ecran = WF.Screen.PrimaryScreen; var zone = ecran.WorkingArea; IntPtr premier = W32.GetForegroundWindow(); uint pp; W32.GetWindowThreadProcessId(premier, out pp); if (pp == moi) premier = devant; else devant = premier; // un menu de GlowUp ne grise pas la fenetre en cours
                 W32.EnumWindows(delegate(IntPtr h, IntPtr p)
                 {
                     if (!W32.IsWindowVisible(h) || W32.IsIconic(h)) return true; int ex = W32.GetWindowLong(h, -20), st = W32.GetWindowLong(h, -16); if ((ex & 0x08000080) != 0 && (ex & 0x40000) == 0) return true; if (W32.Voilee(h)) return true; uint pid; W32.GetWindowThreadProcessId(h, out pid); if (pid == moi) return true; string c = W32.Classe(h); if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Windows.UI.Core.CoreWindow" || c.StartsWith("Windhawk.")) return true;
-                    var r = W32.Cadre(h); if (r.R - r.L < 140 || r.B - r.T < 60) return true; if ((st & 0x000B0000) != 0 && ecran.Bounds.Contains(new Point(r.R - 30, Math.Max(0, r.T + 10)))) vues.Add(h); if (r.L <= zone.Left && r.T <= zone.Top && r.R >= zone.Right && r.B >= zone.Bottom - 2) { couvert = true; return false; } return true;
+                    if (c == "CabinetWClass") dossiers = true; var r = W32.Cadre(h); if (r.R - r.L < 140 || r.B - r.T < 60) return true; if ((st & 0x000B0000) != 0 && ecran.Bounds.Contains(new Point(r.R - 30, Math.Max(0, r.T + 10)))) vues.Add(h); if (r.L <= zone.Left && r.T <= zone.Top && r.R >= zone.Right && r.B >= zone.Bottom - 2) { couvert = true; return false; } return true;
                 }, IntPtr.Zero);
-                Immersion.Verifier(vues); if (!pastilles) vues.Clear(); foreach (var h in feux.Keys.ToList()) if (!vues.Contains(h)) { if (W32.IsWindow(h)) feux[h].Disparaitre(); else { feux[h].Dispose(); feux.Remove(h); } }
+                Immersion.Verifier(vues); if (!pastilles) vues.Clear(); else vues.RemoveAll(SansTitre); foreach (var h in feux.Keys.ToList()) if (!vues.Contains(h)) { if (W32.IsWindow(h)) feux[h].Disparaitre(); else { feux[h].Dispose(); feux.Remove(h); } }
                 foreach (var h in vues) { Feux f; if (!feux.TryGetValue(h, out f)) { feux[h] = f = new Feux(h); if (!ecoutes.ContainsKey(f.Pid)) ecoutes[f.Pid] = W32.SetWinEventHook(0x800B, 0x800B, IntPtr.Zero, rappel, f.Pid, 0, 0); } f.Suivre(h == premier); }
                 foreach (var p in ecoutes.Keys.ToList()) if (!feux.Values.Any(f => f.Pid == p)) { W32.UnhookWinEvent(ecoutes[p]); ecoutes.Remove(p); }
-                bool veut = clic && !couvert; if (veut && crochet == IntPtr.Zero) crochet = W32.SetWindowsHookEx(14, souris, W32.GetModuleHandle(null), 0); else if (!veut && crochet != IntPtr.Zero) { W32.UnhookWindowsHookEx(crochet); crochet = IntPtr.Zero; }
+                bool veut = clic && (!couvert || dossiers); if (veut && crochet == IntPtr.Zero) crochet = W32.SetWindowsHookEx(14, souris, W32.GetModuleHandle(null), 0); else if (!veut && crochet != IntPtr.Zero) { W32.UnhookWindowsHookEx(crochet); crochet = IntPtr.Zero; }
             }
             catch (Exception e) { Journal.Noter("pastilles", e); }
         }
 
-        // Clic droit sur le vide du bureau : le menu de GlowUp a la place de celui de Windows. Tout le reste passe sans y toucher.
+        // Clic droit sur le bureau ou dans une liste de fichiers : le menu de GlowUp a la place de celui de Windows. Tout le reste passe sans y toucher.
+        static W32.POINT pose; static IntPtr chez; // chez : la fenetre dont on a pris un fichier ; zero pour le vide du bureau
         static IntPtr Souris(int n, IntPtr w, IntPtr l)
         {
-            int m = w.ToInt32(); if (n >= 0 && (m == 0x204 || m == 0x205))
+            int m = w.ToInt32(); if (n >= 0 && m == 0x200 && avale)
             {
-                if (m == 0x204) { avale = false; if (laisser) laisser = false; else { var p = (W32.POINT)Marshal.PtrToStructure(l, typeof(W32.POINT)); p.X = W32.Reel(p.X); p.Y = W32.Reel(p.Y); avale = (W32.GetAsyncKeyState(0x10) & 0x8000) == 0 && Vide(p); } if (avale) return new IntPtr(1); }
-                else if (avale) { avale = false; var p = (W32.POINT)Marshal.PtrToStructure(l, typeof(W32.POINT)); p.X = W32.Reel(p.X); p.Y = W32.Reel(p.Y); Dire(delegate { MenuBureau.Ouvrir(p.X, p.Y); }); return new IntPtr(1); }
+                // Un glisser avec le bouton droit (deplacer, copier ici) : rendu a l'Explorateur.
+                var p = (W32.POINT)Marshal.PtrToStructure(l, typeof(W32.POINT)); if (Math.Abs(W32.Reel(p.X) - pose.X) + Math.Abs(W32.Reel(p.Y) - pose.Y) > 9 && chez != IntPtr.Zero) { avale = false; laisser = true; W32.mouse_event(8, 0, 0, 0, UIntPtr.Zero); }
+            }
+            else if (n >= 0 && (m == 0x204 || m == 0x205))
+            {
+                if (m == 0x204) { avale = false; if (laisser) laisser = false; else { var p = (W32.POINT)Marshal.PtrToStructure(l, typeof(W32.POINT)); p.X = W32.Reel(p.X); p.Y = W32.Reel(p.Y); avale = (W32.GetAsyncKeyState(0x10) & 0x8000) == 0 && Prendre(p); pose = p; } if (avale) return new IntPtr(1); }
+                else if (avale) { avale = false; var p = (W32.POINT)Marshal.PtrToStructure(l, typeof(W32.POINT)); p.X = W32.Reel(p.X); p.Y = W32.Reel(p.Y); var q = pose; var f = chez; Dire(delegate { if (f == IntPtr.Zero) MenuBureau.Ouvrir(p.X, p.Y); else MenuFichier.Ouvrir(q, f); }); return new IntPtr(1); }
             }
             return W32.CallNextHookEx(crochet, n, w, l);
         }
-        static bool Vide(W32.POINT p)
+        static bool Prendre(W32.POINT p)
         {
-            IntPtr h = W32.WindowFromPoint(p), racine = W32.GetAncestor(h, 2); string c = W32.Classe(racine); if (c != "Progman" && c != "WorkerW") return false; if (W32.Classe(h) != "SysListView32") return true; IntPtr r; if (W32.SendMessageTimeout(h, 0x103D, IntPtr.Zero, IntPtr.Zero, 2, 40, out r) == IntPtr.Zero) return false; return (int)r.ToInt64() < 0;
+            IntPtr h = W32.WindowFromPoint(p), racine = W32.GetAncestor(h, 2); string c = W32.Classe(racine); chez = IntPtr.Zero; if (MenuFichier.Concerne(h, racine, c)) { chez = racine; return true; } if (c != "Progman" && c != "WorkerW") return false; if (W32.Classe(h) != "SysListView32") return true; IntPtr r; if (W32.SendMessageTimeout(h, 0x103D, IntPtr.Zero, IntPtr.Zero, 2, 40, out r) == IntPtr.Zero) return false; if ((int)r.ToInt64() >= 0) chez = racine; return true;
         }
         public static void MenuWindows() { laisser = true; var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) }; t.Tick += delegate { t.Stop(); W32.mouse_event(8, 0, 0, 0, UIntPtr.Zero); W32.mouse_event(16, 0, 0, 0, UIntPtr.Zero); }; t.Start(); }
     }
@@ -213,7 +285,7 @@ namespace GlowUp
     static class Immersion
     {
         class Etat { public bool Zoome; public W32.RECT Avant; public DateTime Debut, Rate = DateTime.MaxValue; }
-        static readonly Dictionary<IntPtr, Etat> pleins = new Dictionary<IntPtr, Etat>(), anciens = new Dictionary<IntPtr, Etat>(); static HashSet<IntPtr> connues; static readonly Dictionary<IntPtr, int> dessous = new Dictionary<IntPtr, int>(); static System.Windows.Window noir;
+        static readonly Dictionary<IntPtr, Etat> pleins = new Dictionary<IntPtr, Etat>(), anciens = new Dictionary<IntPtr, Etat>(); static HashSet<IntPtr> connues; static readonly Dictionary<IntPtr, int> dessous = new Dictionary<IntPtr, int>(); static System.Windows.Window noir; static IntPtr fond; static bool tendu;
         public static bool Contient(IntPtr h) { lock (pleins) return pleins.ContainsKey(h); }
         // Reduite, cachee pres de l'horloge ou restee sur un autre bureau virtuel, une fenetre garde sa place dans « pleins » mais ne se voit plus.
         static bool EnVue(IntPtr h) { return W32.IsWindow(h) && W32.IsWindowVisible(h) && !W32.IsIconic(h) && !W32.Voilee(h); }
@@ -233,11 +305,13 @@ namespace GlowUp
         // Tient le fond noir juste derriere la fenetre en plein ecran qu'on voit, et le retire des qu'on n'en voit plus aucune : sinon il cache le bureau.
         public static void Suivre(IntPtr premier)
         {
-            if (!Contient(premier) || !EnVue(premier)) { premier = LeDock.Fenetres().FirstOrDefault(h => Contient(h) && EnVue(h)); if (premier == IntPtr.Zero) { if (noir != null) { noir.Close(); noir = null; } return; } }
-            if (noir == null) { noir = new System.Windows.Window { Title = "GlowUp - fond noir", WindowStyle = System.Windows.WindowStyle.None, ResizeMode = System.Windows.ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = System.Windows.Media.Brushes.Black, Left = 0, Top = 0, Width = System.Windows.SystemParameters.PrimaryScreenWidth, Height = System.Windows.SystemParameters.PrimaryScreenHeight }; noir.SourceInitialized += delegate { var k = new System.Windows.Interop.WindowInteropHelper(noir).Handle; W32.SetWindowLong(k, -20, W32.GetWindowLong(k, -20) | 0x08000080); int v = 1; W32.DwmSetWindowAttribute(k, 33, ref v, 4); W32.DwmSetWindowAttribute(k, 3, ref v, 4); W32.SetWindowPos(k, premier, 0, 0, 0, 0, 0x13); }; noir.Show(); }
-            W32.SetWindowPos(new System.Windows.Interop.WindowInteropHelper(noir).Handle, premier, 0, 0, 0, 0, 0x13);
+            if (!Contient(premier) || !EnVue(premier)) { premier = LeDock.Fenetres().FirstOrDefault(h => Contient(h) && EnVue(h)); if (premier == IntPtr.Zero) { Detendre(); return; } }
+            if (noir == null) { noir = new System.Windows.Window { Title = "GlowUp - fond noir", WindowStyle = System.Windows.WindowStyle.None, ResizeMode = System.Windows.ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = System.Windows.Media.Brushes.Black, Left = -32000, Top = -32000, Width = 1, Height = 1 }; noir.SourceInitialized += delegate { var k = fond = new System.Windows.Interop.WindowInteropHelper(noir).Handle; W32.SetWindowLong(k, -20, W32.GetWindowLong(k, -20) | 0x08000080); int v = 1; W32.DwmSetWindowAttribute(k, 33, ref v, 4); W32.DwmSetWindowAttribute(k, 3, ref v, 4); }; noir.Show(); }
+            var b = WF.Screen.PrimaryScreen.Bounds; W32.SetWindowPos(fond, premier, 0, 0, b.Width, b.Height, 0x50); tendu = true;
         }
-        static bool Remplit(W32.RECT c) { var b = WF.Screen.PrimaryScreen.Bounds; return c.T <= 2 && c.L <= 2 && c.R >= b.Width - 2 && c.B >= b.Height - 2; }
+        // Range hors de l'ecran, jamais detruit : Windows note l'ordre des fenetres quand on montre le bureau, et sans ce repere il les rendrait dans le desordre.
+        static void Detendre() { if (noir == null || !tendu) return; tendu = false; W32.SetWindowPos(fond, IntPtr.Zero, -32000, -32000, 1, 1, 0x94); }
+        public static bool Remplit(W32.RECT c) { var b = WF.Screen.PrimaryScreen.Bounds; return c.T <= 2 && c.L <= 2 && c.R >= b.Width - 2 && c.B >= b.Height - 2; }
         static bool Couvre(IntPtr h) { return !W32.IsZoomed(h) && (W32.GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000 && Remplit(W32.Cadre(h)); }
         static W32.RECT Ordinaire { get { var z = WF.Screen.PrimaryScreen.WorkingArea; int l = z.Width * 4 / 5, t = z.Height * 4 / 5; var r = new W32.RECT { L = z.Left + (z.Width - l) / 2, T = z.Top + (z.Height - t) / 2 }; r.R = r.L + l; r.B = r.T + t; return r; } }
         // Une fenetre qui couvre tout l'ecran EST en plein ecran, quoi qu'il se soit passe entre-temps (reduite puis rendue, GlowUp relance) : on se fie a ce
@@ -270,9 +344,9 @@ namespace GlowUp
             {
                 var k = h; Fenetres.Dire(delegate { W32.RECT w; if (!W32.GetWindowRect(k, out w)) return; var c = W32.Cadre(k); var z = WF.Screen.PrimaryScreen.WorkingArea; int ht = Math.Min(c.B - c.T, z.Height); W32.SetWindowPos(k, IntPtr.Zero, w.L, z.Top - (c.T - w.T), w.R - w.L, ht + (c.T - w.T) + (w.B - c.B), 0x4014); });
             }
-            foreach (var h in agrandir) { var k = h; Fenetres.Dire(delegate { W32.ShowWindow(k, 3); }); } if (change) Fenetres.Dire(delegate { Barre.Revoir(); Suivre(W32.GetForegroundWindow()); }); else if ((noir != null) != Derriere) Fenetres.Dire(delegate { Suivre(W32.GetForegroundWindow()); }); // garde-fou : jamais de fond noir sans sa fenetre
+            foreach (var h in agrandir) { var k = h; Fenetres.Dire(delegate { W32.ShowWindow(k, 3); }); } if (change) Fenetres.Dire(delegate { Barre.Revoir(); Suivre(W32.GetForegroundWindow()); }); else if (tendu != Derriere) Fenetres.Dire(delegate { Suivre(W32.GetForegroundWindow()); }); // garde-fou : jamais de fond noir sans sa fenetre
         }
-        public static void Finir() { List<KeyValuePair<IntPtr, Etat>> l; lock (pleins) l = pleins.ToList(); foreach (var x in l) if (W32.IsWindow(x.Key)) Rendre(x.Key, x.Value); if (noir != null) { noir.Close(); noir = null; } }
+        public static void Finir() { List<KeyValuePair<IntPtr, Etat>> l; lock (pleins) l = pleins.ToList(); foreach (var x in l) if (W32.IsWindow(x.Key)) Rendre(x.Key, x.Value); if (noir != null) { noir.Close(); noir = null; tendu = false; } }
     }
 
     // Moities, quarts et organisation, comme le menu de la pastille verte.
@@ -310,7 +384,7 @@ namespace GlowUp
         public static void Ouvrir(double x, double y)
         {
             var l = new List<Article> { Article.De(Tr._("Nouveau dossier"), NouveauDossier) }; bool coller = false; try { coller = System.Windows.Clipboard.ContainsFileDropList(); } catch (ExternalException) { } if (coller) l.Add(Article.De(Tr._("Coller l’élément"), Coller)); l.Add(Article.Sep);
-            l.Add(Article.De(Tr._("Modifier le fond d’écran…"), Galerie.Basculer)); l.Add(Article.De(Tr._("Modifier les widgets…"), GalerieWidgets.Basculer)); l.Add(Article.Choix(Tr._("Afficher les icônes"), Icones, delegate { W32.PostMessage(Vue, 0x111, new IntPtr(0x7402), IntPtr.Zero); })); l.Add(Article.Sep);
+            l.Add(Article.De(Tr._("Modifier le fond d’écran…"), Galerie.Basculer)); l.Add(Article.De(Tr._("Modifier les widgets…"), GalerieWidgets.Basculer)); l.AddRange(Widgets.MenuRanger()); l.Add(Article.Choix(Tr._("Afficher les icônes"), Icones, delegate { W32.PostMessage(Vue, 0x111, new IntPtr(0x7402), IntPtr.Zero); })); l.Add(Article.Sep);
             l.Add(Article.De(Tr._("Toutes les fenêtres"), Expose.Basculer)); l.Add(Article.De(Tr._("Launchpad"), Launchpad.Basculer)); l.Add(Article.Sep); l.Add(Article.De(Tr._("Ouvrir le Terminal ici"), delegate { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("wt.exe", "-d \"" + Bureau + "\"") { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = Bureau, UseShellExecute = true }); } }));
             l.Add(Article.De(Tr._("Réglages d’affichage…"), delegate { Barre.Ouvrir("ms-settings:display"); })); l.Add(Article.Sep); l.Add(Article.De(Tr._("Autres options de Windows…"), Fenetres.MenuWindows)); MenuVerre.Ouvrir(x, y, l, false, null);
         }

@@ -37,11 +37,11 @@ namespace GlowUp
         [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint c, byte a, uint f);
     }
 
-    // Le fond : le ciel et les quatre vagues sont peints une fois, puis glissent lentement (20 images/s, carte graphique).
+    // Le fond : le ciel et les quatre vagues sont peints une fois, puis glissent lentement (15 images/s, une seule horloge, carte graphique).
     // Il vit sur son propre fil et se met en pause des qu'il n'est plus visible, ou sur batterie.
     class FondAnime
     {
-        static FondAnime actuel; Dispatcher fil; HwndSource source; readonly List<AnimationClock> horloges = new List<AnimationClock>(); DispatcherTimer garde; bool pause; readonly string ambiance; IntPtr hote, porteur;
+        static FondAnime actuel; Dispatcher fil; HwndSource source; readonly List<Action<double>> gestes = new List<Action<double>>(); double instant; DispatcherTimer garde, balancier; bool pause; readonly string ambiance; IntPtr hote, porteur;
         FondAnime(string a) { ambiance = a; }
 
         public static void Appliquer(bool oui)
@@ -51,7 +51,7 @@ namespace GlowUp
             if (avant != null && avant.fil != null) avant.fil.BeginInvoke(new Action(avant.Finir));
         }
         public static void Arreter() { var a = actuel; actuel = null; if (a != null && a.fil != null) try { a.fil.Invoke(new Action(a.Finir), TimeSpan.FromSeconds(1)); } catch (Exception e) { Journal.Noter("fond", e); } }
-        void Finir() { if (garde != null) garde.Stop(); if (source != null) source.Dispose(); if (porteur != IntPtr.Zero) W32.DestroyWindow(porteur); fil.BeginInvokeShutdown(DispatcherPriority.Background); }
+        void Finir() { if (garde != null) garde.Stop(); if (balancier != null) balancier.Stop(); if (source != null) source.Dispose(); if (porteur != IntPtr.Zero) W32.DestroyWindow(porteur); fil.BeginInvokeShutdown(DispatcherPriority.Background); }
 
         static BitmapSource Peindre(DrawingVisual v, bool opaque) { var r = new RenderTargetBitmap(opaque ? 1366 : 1490, opaque ? 768 : 560, 96, 96, PixelFormats.Pbgra32); if (!opaque) { var c = new ContainerVisual { Transform = new TranslateTransform(60, -230) }; c.Children.Add(v); r.Render(c); } else r.Render(v); return Dessin.Grain(r, opaque); }
 
@@ -65,7 +65,7 @@ namespace GlowUp
                 for (int i = 1; i < c.Count; i++)
                 {
                     var im = new Image { Source = Peindre(c[i], false) }; Canvas.SetLeft(im, -60); Canvas.SetTop(im, 230); var t = new TranslateTransform(); im.RenderTransform = t; RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.Linear); toile.Children.Add(im);
-                    Balancer(t, TranslateTransform.XProperty, m[i - 1, 0], m[i - 1, 2]); Balancer(t, TranslateTransform.YProperty, m[i - 1, 1], m[i - 1, 2] * .62);
+                    double ax = m[i - 1, 0], ay = m[i - 1, 1], w = Math.PI / m[i - 1, 2]; gestes.Add(s => { t.X = ax * Math.Sin(w * s); t.Y = ay * Math.Sin(w * s / .62); });
                 }
                 var vue = new Viewbox { Child = toile, Stretch = Stretch.UniformToFill, Width = l, Height = h };
                 // WPF refuse l'attribut « couches » : c'est une fenetre simple qui le porte, et le dessin se fait dedans.
@@ -73,7 +73,9 @@ namespace GlowUp
                 if (sous != IntPtr.Zero) { W32.SetLayeredWindowAttributes(porteur, 0, 255, 2); W32.SetWindowPos(porteur, sous, 0, 0, 0, 0, 0x13); }
                 var p = new HwndSourceParameters("GlowUp - dessin") { ParentWindow = porteur, WindowStyle = 0x50000000 | 0x04000000, ExtendedWindowStyle = 0x08000020, PositionX = 0, PositionY = 0, Width = l, Height = h };
                 source = new HwndSource(p) { RootVisual = vue }; source.CompositionTarget.BackgroundColor = Colors.Black; W32.ShowWindow(porteur, 8);
-                garde = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }; garde.Tick += delegate { Garder(); }; garde.Start(); Dispatcher.Run();
+                garde = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }; garde.Tick += delegate { Garder(); }; garde.Start();
+                // Toutes les couches avancent d'un seul geste : une animation par couche redessinait l'ecran a chaque fois, jusqu'a soixante fois par seconde.
+                balancier = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(66) }; int avant = Environment.TickCount; balancier.Tick += delegate { int n = Environment.TickCount; instant += Math.Min(200, unchecked(n - avant)) / 1000.0; avant = n; foreach (var g in gestes) g(instant); }; balancier.Start(); Dispatcher.Run();
             }
             catch (Exception e) { Journal.Noter("fond", e); }
         }
@@ -86,18 +88,12 @@ namespace GlowUp
             var w = W32.FindWindowEx(p, IntPtr.Zero, "WorkerW", null); if (w != IntPtr.Zero) return w; IntPtr trouve = IntPtr.Zero; W32.EnumWindows(delegate(IntPtr h, IntPtr l) { if (W32.FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) trouve = W32.FindWindowEx(IntPtr.Zero, h, "WorkerW", null); return true; }, IntPtr.Zero); return trouve;
         }
 
-        void Balancer(Animatable t, DependencyProperty q, double amplitude, double duree)
-        {
-            var a = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromSeconds(duree * 2) }; var e = new SineEase { EasingMode = EasingMode.EaseInOut };
-            a.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(0))); a.KeyFrames.Add(new EasingDoubleKeyFrame(amplitude, KeyTime.FromPercent(.25), e)); a.KeyFrames.Add(new EasingDoubleKeyFrame(-amplitude, KeyTime.FromPercent(.75), e)); a.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1), e));
-            Timeline.SetDesiredFrameRate(a, 20); var k = a.CreateClock(); horloges.Add(k); t.ApplyAnimationClock(q, k);
-        }
         void Etoiles(Canvas c)
         {
             var al = new Random(5); for (int i = 0; i < 14; i++)
             {
                 double t = 1.4 + al.NextDouble() * 1.4; var e = new Ellipse { Width = t, Height = t, Fill = Brushes.White, Opacity = 0 }; Canvas.SetLeft(e, al.NextDouble() * 1366); Canvas.SetTop(e, 40 + al.NextDouble() * 330); c.Children.Add(e);
-                var a = new DoubleAnimation(0, .95, TimeSpan.FromSeconds(1.6 + al.NextDouble() * 2.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, BeginTime = TimeSpan.FromSeconds(al.NextDouble() * 4) }; Timeline.SetDesiredFrameRate(a, 12); var k = a.CreateClock(); horloges.Add(k); e.ApplyAnimationClock(UIElement.OpacityProperty, k);
+                double d = 1.6 + al.NextDouble() * 2.4, b = al.NextDouble() * 4; gestes.Add(s => { e.Opacity = s < b ? 0 : .475 - .475 * Math.Cos(Math.PI * (s - b) / d); });
             }
         }
 
@@ -105,7 +101,7 @@ namespace GlowUp
         {
             if (!W32.IsWindow(hote)) { garde.Stop(); return; } bool cache = WF.SystemInformation.PowerStatus.PowerLineStatus != WF.PowerLineStatus.Online || W32.GetForegroundWindow() == IntPtr.Zero;
             if (!cache) W32.EnumWindows(delegate(IntPtr h, IntPtr l) { if (!W32.IsWindowVisible(h) || W32.IsIconic(h) || W32.Voilee(h)) return true; if (W32.IsZoomed(h) || Barre.PleinEcran(h, W32.Classe(h))) { uint pid; W32.GetWindowThreadProcessId(h, out pid); if (pid != moi && W32.Classe(h).IndexOf("Island") < 0 && (W32.GetWindowLong(h, -20) & 0x20) == 0) { cache = true; return false; } } return true; }, IntPtr.Zero);
-            if (cache == pause) return; pause = cache; foreach (var k in horloges) if (pause) k.Controller.Pause(); else k.Controller.Resume();
+            if (cache == pause) return; pause = cache; if (pause) balancier.Stop(); else balancier.Start();
         }
         static readonly uint moi = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
     }

@@ -16,11 +16,12 @@ namespace GlowUp
     class Article
     {
         public class Bouton { public string Symbole, Nom; public Action Agir; }
-        public string Texte, Raccourci; public Action Agir; public bool Coche, Trait, Titre, Grise; public Bouton[] Boutons; public Func<IEnumerable<Article>> Enfants;
+        public string Texte, Raccourci, Signe; public Action Agir; public bool Coche, Trait, Titre, Grise; public Bouton[] Boutons; public Func<IEnumerable<Article>> Enfants;
         public static Article Sep { get { return new Article { Trait = true }; } }
         public static Article De(string t, Action a) { var p = t.Split('\t'); return new Article { Texte = p[0], Raccourci = p.Length > 1 ? p[1] : null, Agir = a }; }
         public static Article Choix(string t, bool c, Action a) { var r = De(t, a); r.Coche = c; return r; }
         public static Article Bascule(string t, string cle, Action apres) { return Choix(t, Reglages.Lire(cle), delegate { Reglages.Ecrire(cle, !Reglages.Lire(cle)); if (apres != null) apres(); }); }
+        public Article Avec(string signe) { Signe = signe; return this; } // un petit dessin devant le mot, comme dans les menus du dernier macOS
         public static Article Entete(string t) { return new Article { Texte = t, Titre = true, Grise = true }; }
         public static Article Info(string t) { return new Article { Texte = t, Grise = true }; }
         public static Article Rang(params Bouton[] b) { return new Article { Boutons = b }; } // une rangee d'icones
@@ -29,7 +30,7 @@ namespace GlowUp
 
     class MenuVerre : Window
     {
-        public static MenuVerre Ouvert; const double Ligne = 24, M = Verre.Marge;
+        public static MenuVerre Ouvert; public static bool Essai; const double Ligne = 24, M = Verre.Marge;
         readonly List<Article> articles; readonly List<Border> lignes = new List<Border>(); readonly Action fini; int sel = -1, surQui = -1; bool ferme; readonly IntPtr avant; readonly MenuVerre parent; MenuVerre enfant; readonly DispatcherTimer retard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
 
         // x, y : point d'ancrage a l'ecran ; versHaut : le menu s'ouvre au-dessus du point, centre sur x (cas du Dock).
@@ -38,10 +39,12 @@ namespace GlowUp
             if (Ouvert != null) Ouvert.Quitter(null); var m = new MenuVerre(x, y, l.ToList(), versHaut, fini, null); Ouvert = m; Ui.Devant(m); return m;
         }
 
+        // Essai : le menu seul, a poser sur une image du bureau.
+        public static FrameworkElement Apercu(double x, double y, List<Article> l) { Essai = true; var m = new MenuVerre(x, y, l, false, null, null); var h = (Grid)m.Content; m.Content = null; h.Margin = new Thickness(m.Left + M, m.Top + M, 0, 0); return h; }
         MenuVerre(double x, double y, List<Article> l, bool versHaut, Action f, MenuVerre pere)
         {
             articles = l; fini = f; parent = pere; avant = W32.GetForegroundWindow(); Ui.Preparer(this, true); Title = "GlowUp - menu"; FontFamily = Police.Texte; ShowActivated = pere == null;
-            bool coches = l.Any(a => a.Coche); var pile = new StackPanel { Margin = new Thickness(5) };
+            bool coches = l.Any(a => a.Coche), signes = l.Any(a => a.Signe != null); var pile = new StackPanel { Margin = new Thickness(5) };
             for (int i = 0; i < l.Count; i++)
             {
                 var a = l[i]; Border b;
@@ -50,6 +53,7 @@ namespace GlowUp
                 {
                     var d = new DockPanel { LastChildFill = true };
                     if (coches) { var c = new Grid { Width = 17 }; if (a.Coche) c.Children.Add(new Sym("fait", 13, Brushes.White)); DockPanel.SetDock(c, Dock.Left); d.Children.Add(c); }
+                    if (signes) { var c = new Grid { Width = 23 }; if (a.Signe != null) c.Children.Add(new Sym(a.Signe, 14.5, Brushes.White) { HorizontalAlignment = HorizontalAlignment.Left }); DockPanel.SetDock(c, Dock.Left); d.Children.Add(c); }
                     if (a.Enfants != null) { var fl = new Path { Data = Geometry.Parse("M 0,0 L 4,4 L 0,8"), Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, Opacity = .75, Margin = new Thickness(26, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(fl, Dock.Right); d.Children.Add(fl); }
                     if (a.Raccourci != null) { var r = new TextBlock { Text = a.Raccourci, Opacity = .6, Margin = new Thickness(26, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(r, Dock.Right); d.Children.Add(r); }
                     d.Children.Add(new TextBlock { Text = a.Texte, MaxWidth = 340, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontSize = a.Titre ? 11.5 : 13, FontWeight = a.Titre ? FontWeights.SemiBold : FontWeights.Normal, Opacity = a.Grise ? .55 : 1 });
@@ -62,8 +66,8 @@ namespace GlowUp
             double lm = Math.Ceiling(h.DesiredSize.Width), hm = Math.Ceiling(h.DesiredSize.Height), le = SystemParameters.PrimaryScreenWidth, he = SystemParameters.PrimaryScreenHeight;
             double gx = Math.Round(versHaut ? x - lm / 2 : x), gy = Math.Round(versHaut ? y - hm : y); if (pere != null && gx + lm > le - 6) gx = pere.Left + M - lm + 4; gx = Math.Max(6, Math.Min(le - lm - 6, gx)); gy = Math.Max(4, Math.Min(he - hm - 4, gy));
             Left = gx - M; Top = gy - M; Width = lm + 2 * M; Height = hm + 2 * M;
-            int ex = (int)Math.Max(0, gx), ey = (int)Math.Max(0, gy); var z = Verre.Ecran(ex, ey, (int)Math.Min(lm, le - ex), (int)Math.Min(hm, he - ey), 14);
-            var fond = Verre.Plaque(Verre.Cuire(z, gx, gy, lm, hm, 13, .46, .42)); h.Children.Insert(0, fond); h.Width = lm; h.Height = hm; h.Margin = new Thickness(M); h.HorizontalAlignment = HorizontalAlignment.Left; h.VerticalAlignment = VerticalAlignment.Top; Content = h;
+            int ex = (int)Math.Max(0, gx), ey = (int)Math.Max(0, gy); int zl = (int)Math.Min(lm, le - ex), zh = (int)Math.Min(hm, he - ey); var z = Essai ? Verre.Papier(ex, ey, zl, zh, 14) : Verre.Ecran(ex, ey, zl, zh, 14);
+            var fond = Verre.Plaque(Verre.Cuire(z, gx, gy, lm, hm, 13, .46, .42)); h.Children.Insert(0, fond); h.Width = lm; h.Height = hm; h.Margin = new Thickness(M); h.HorizontalAlignment = HorizontalAlignment.Left; h.VerticalAlignment = VerticalAlignment.Top; Content = h; if (Essai) return;
             Closing += delegate { ferme = true; retard.Stop(); Replier(); if (Ouvert == this) Ouvert = null; }; Closed += delegate { if (fini != null) fini(); }; Deactivated += delegate { if (parent == null) Quitter(null); }; KeyDown += Touche; retard.Tick += delegate { retard.Stop(); if (sel >= 0 && articles[sel].Enfants != null) Deplier(sel); else if (sel >= 0) Replier(); };
             if (pere != null) { SourceInitialized += delegate { var k = new WindowInteropHelper(this).Handle; W32.SetWindowLong(k, -20, W32.GetWindowLong(k, -20) | 0x08000000); HwndSource.FromHwnd(k).AddHook(delegate(IntPtr w, int m, IntPtr p, IntPtr q, ref bool fait) { if (m != 0x21) return IntPtr.Zero; fait = true; return new IntPtr(3); }); }; MouseEnter += delegate { pere.retard.Stop(); pere.Choisir(pere.surQui); pere.retard.Stop(); }; }
             var t = new ScaleTransform(1, .97, 0, versHaut ? hm : 0); h.RenderTransform = t; t.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(.97, 1, 110)); h.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 90));
@@ -96,7 +100,7 @@ namespace GlowUp
         void Valider(int n)
         {
             var a = articles[n].Agir; int k = 0; var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
-            t.Tick += delegate { k++; if (k == 1) lignes[n].Background = Brushes.Transparent; else if (k == 2) lignes[n].Background = Dessin.B("#0A7BFF"); else { t.Stop(); (parent ?? this).Quitter(a); } }; t.Start();
+            t.Tick += delegate { k++; if (k == 1) lignes[n].Background = Brushes.Transparent; else if (k == 2) lignes[n].Background = Dessin.B("#0A7BFF"); else { t.Stop(); var r = this; while (r.parent != null) r = r.parent; r.Quitter(a); } }; t.Start();
         }
         public void Quitter(Action apres)
         {
