@@ -92,7 +92,7 @@ L'heure de l'écran verrouillé et la page du code restent celles de Windows.
 
 Pousse la souris dans le coin en bas à droite, ou <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>↑</kbd>.
 
-![Toutes les fenêtres ouvertes d'un coup](docs/windows.png)
+![Toutes les fenêtres ouvertes d'un coup](docs/fr/windows.webp)
 
 ## Et ce qui n'est pas sur les images
 

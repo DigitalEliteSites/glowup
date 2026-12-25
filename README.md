@@ -92,7 +92,7 @@ The clock on the lock screen and the PIN page are still the ones from Windows.
 
 Push the pointer into the bottom-right corner, or <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>↑</kbd>.
 
-![Every open window at once](docs/windows.png)
+![Every open window at once](docs/en/windows.webp)
 
 ## And what the pictures don't show
 
