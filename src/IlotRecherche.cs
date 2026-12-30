@@ -31,7 +31,7 @@ namespace GlowUp
             plaque = new Grid { Width = CL }; Canvas.SetLeft(plaque, M); Canvas.SetTop(plaque, haut); jetons.Margin = new Thickness(0, 12, 0, 0);
             liste.Margin = new Thickness(10, 0, 10, 0); rouleau.Margin = new Thickness(0, 46, 0, 0); plaque.Children.Add(new Grid()); plaque.Children.Add(jetons); plaque.Children.Add(rouleau); toile.Children.Add(plaque); Garnir(); if (apercu) return;
 
-            var depuis = m == null ? new Size(40, 22) : m.Allure; if (m != null) m.Ceder(); double l0 = depuis.Width, h0 = depuis.Height; Action<DependencyProperty, double, double> va = (p, a, b) => gelule.BeginAnimation(p, new DoubleAnimation(a, b, TimeSpan.FromMilliseconds(400)) { EasingFunction = new BackEase { Amplitude = .25, EasingMode = EasingMode.EaseOut } }); va(Decoupe.LProperty, l0, CL); va(Decoupe.HProperty, h0, CH);
+            var de = m == null ? new Size(40, 22) : m.Allure; if (m != null) m.Ceder(); double l0 = de.Width, h0 = de.Height; Action<DependencyProperty, double, double> va = (p, a, b) => gelule.BeginAnimation(p, new DoubleAnimation(a, b, TimeSpan.FromMilliseconds(400)) { EasingFunction = new BackEase { Amplitude = .25, EasingMode = EasingMode.EaseOut } }); va(Decoupe.LProperty, l0, CL); va(Decoupe.HProperty, h0, CH);
             int r = l0 > CL - 30 ? 0 : 140; /* deja etiree par l'ilot ouvert : rien a attendre */ Encoche.Eclore(dedans, r, 160); Encoche.Eclore(plaque, r + 50, 170); var t = new TranslateTransform(); plaque.RenderTransform = t; var y = Ui.Anim(-14, 0, 330); y.BeginTime = TimeSpan.FromMilliseconds(r + 30); t.BeginAnimation(TranslateTransform.YProperty, y);
         }
 

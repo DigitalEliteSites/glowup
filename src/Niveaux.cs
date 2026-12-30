@@ -101,6 +101,8 @@ namespace GlowUp
         static bool Bouge() { return Math.Abs(Materiel.Volume - son) > .004 || Materiel.Muet != muet; }
         public static void Relever() { if (source == null) return; son = Materiel.Volume; muet = Materiel.Muet; } // appele de temps en temps : le volume a pu changer ailleurs
 
+        // GlowUp vient de changer le son, ou s'apprete a changer la lumiere : on le montre comme pour les touches.
+        public static void Annoncer(bool leSon) { if (leSon) MontrerSon(); else toucheA = DateTime.Now; }
         static void MontrerSon()
         {
             son = Materiel.Volume; muet = Materiel.Muet; string signe = "hp", nom = Tr._("Volume"); if (Materiel.Casque) { var a = Bt.Liste.FirstOrDefault(x => x.Connecte && x.Son); signe = a != null && a.Genre != "enceinte" ? a.Genre : "casque"; if (a != null) nom = a.Nom; } Montrer(signe, nom, Math.Max(0, son), muet || son <= .001);
@@ -136,7 +138,7 @@ namespace GlowUp
     }
 
     // Sans encoche : une pastille de verre en haut a droite, sous la barre, comme sur les autres Mac.
-    class Coin : Window
+    class Coin : Vitre
     {
         static Coin moi; const double L = 262, H = 60, M = Verre.Marge; readonly Grid tout = new Grid { Width = L, Height = H, Margin = new Thickness(M) }; readonly TextBlock titre = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(20, 9, 20, 0), VerticalAlignment = VerticalAlignment.Top, TextTrimming = TextTrimming.CharacterEllipsis }; readonly SigneNiveau signe = new SigneNiveau(17, null); readonly Jauge jauge = new Jauge(196, 6); readonly DispatcherTimer fin = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) }; bool la;
         Coin()

@@ -176,9 +176,12 @@ namespace GlowUp
             }
             base.WndProc(ref m);
         }
+        // Comme sur un Mac, fermer la fenetre d'un lecteur n'arrete pas la musique : l'application reste ouverte (son point sous l'icone du Dock), un clic la ramene. « Quitter », dans le Dock, l'arrete vraiment.
+        static readonly string[] lecteurs = { "spotify.exe", "applemusic.exe", "itunes.exe", "deezer.exe", "tidal.exe", "amazon music.exe" };
+        static bool Musicale(uint p) { return Reglages.Lire("musiquefond") && Array.IndexOf(lecteurs, System.IO.Path.GetFileName(W32.CheminProcessus(p) ?? "").ToLowerInvariant()) >= 0; }
         void Agir(int i)
         {
-            if (i == 2) W32.PostMessage(Cible, 0x112, new IntPtr(0xF060), IntPtr.Zero); else if (i == 0 && reduit) { Fenetres.Dire(delegate { Genie.Reduire(Cible); }); } else if (i == 1 && agrandit) { bool alt = (W32.GetAsyncKeyState(0x12) & 0x8000) != 0; Fenetres.Dire(delegate { if (alt) W32.ShowWindow(Cible, W32.IsZoomed(Cible) ? 9 : 3); else Immersion.Basculer(Cible); }); }
+            if (i == 2) { if (!Musicale(pid)) W32.PostMessage(Cible, 0x112, new IntPtr(0xF060), IntPtr.Zero); else { var h = Cible; Fenetres.Dire(delegate { W32.SansAnimation(delegate { W32.ShowWindow(h, 6); }); }); } } else if (i == 0 && reduit) { Fenetres.Dire(delegate { Genie.Reduire(Cible); }); } else if (i == 1 && agrandit) { bool alt = (W32.GetAsyncKeyState(0x12) & 0x8000) != 0; Fenetres.Dire(delegate { if (alt) W32.ShowWindow(Cible, W32.IsZoomed(Cible) ? 9 : 3); else Immersion.Basculer(Cible); }); }
         }
     }
 
@@ -380,13 +383,14 @@ namespace GlowUp
     {
         static readonly string Bureau = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static bool Icones { get { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")) return !1.Equals(k.GetValue("HideIcons")); } }
+        public static void Basculer() { W32.PostMessage(Vue, 0x111, new IntPtr(0x7402), IntPtr.Zero); }
         static IntPtr Vue { get { IntPtr v = W32.FindWindowEx(W32.FindWindow("Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null); if (v == IntPtr.Zero) W32.EnumWindows(delegate(IntPtr h, IntPtr l) { v = W32.FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null); return v == IntPtr.Zero; }, IntPtr.Zero); return v; } }
         public static void Ouvrir(double x, double y)
         {
             var l = new List<Article> { Article.De(Tr._("Nouveau dossier"), NouveauDossier) }; bool coller = false; try { coller = System.Windows.Clipboard.ContainsFileDropList(); } catch (ExternalException) { } if (coller) l.Add(Article.De(Tr._("Coller l’élément"), Coller)); l.Add(Article.Sep);
-            l.Add(Article.De(Tr._("Modifier le fond d’écran…"), Galerie.Basculer)); l.Add(Article.De(Tr._("Modifier les widgets…"), GalerieWidgets.Basculer)); l.AddRange(Widgets.MenuRanger()); l.Add(Article.Choix(Tr._("Afficher les icônes"), Icones, delegate { W32.PostMessage(Vue, 0x111, new IntPtr(0x7402), IntPtr.Zero); })); l.Add(Article.Sep);
+            l.Add(Article.De(Tr._("Modifier le fond d’écran…"), Galerie.Basculer)); l.Add(Article.De(Tr._("Modifier les widgets…"), GalerieWidgets.Basculer)); l.AddRange(Widgets.MenuRanger()); l.Add(Article.Choix(Tr._("Afficher les icônes"), Icones, Basculer)); l.Add(Article.Sep);
             l.Add(Article.De(Tr._("Toutes les fenêtres"), Expose.Basculer)); l.Add(Article.De(Tr._("Launchpad"), Launchpad.Basculer)); l.Add(Article.Sep); l.Add(Article.De(Tr._("Ouvrir le Terminal ici"), delegate { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("wt.exe", "-d \"" + Bureau + "\"") { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = Bureau, UseShellExecute = true }); } }));
-            l.Add(Article.De(Tr._("Réglages d’affichage…"), delegate { Barre.Ouvrir("ms-settings:display"); })); l.Add(Article.Sep); l.Add(Article.De(Tr._("Autres options de Windows…"), Fenetres.MenuWindows)); MenuVerre.Ouvrir(x, y, l, false, null);
+            l.Add(Article.De(Tr._("Réglages d’affichage…"), delegate { Preferences.Ouvrir("ecran"); })); l.Add(Article.Sep); l.Add(Article.De(Tr._("Autres options de Windows…"), Fenetres.MenuWindows)); MenuVerre.Ouvrir(x, y, l, false, null);
         }
         static void NouveauDossier() { string d = System.IO.Path.Combine(Bureau, Tr._("Nouveau dossier")), c = d; for (int i = 2; System.IO.Directory.Exists(c) || System.IO.File.Exists(c); i++) c = d + " " + i; System.IO.Directory.CreateDirectory(c); if (!Icones) Barre.Ouvrir("explorer.exe", "/select,\"" + c + "\""); }
         static void Coller() { dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); s.NameSpace(0).Self.InvokeVerb("Paste"); }

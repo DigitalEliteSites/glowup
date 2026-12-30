@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,6 +14,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using WF = System.Windows.Forms;
 
 namespace GlowUp
@@ -100,24 +102,31 @@ namespace GlowUp
     }
 
     // La galerie : meme esprit que « Fond d'ecran » dans les Reglages du Mac.
-    class Galerie : Window
+    class Galerie : Vitre
     {
-        static Galerie ouverte; const double L = 772, H = 560, M = Verre.Marge; readonly StackPanel pile = new StackPanel { Margin = new Thickness(24, 0, 14, 20) }; readonly Grid tout = new Grid(); readonly StackPanel choix = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center }; bool dialogue, ferme; readonly bool essai; readonly ScrollViewer defile;
-        public static void Basculer() { if (ouverte != null) { ouverte.Close(); return; } ouverte = new Galerie(false); Ui.Devant(ouverte); }
-        Galerie(bool ap)
+        static volatile Galerie ouverte; const double L = 772, H = 560, M = Verre.Marge; readonly StackPanel pile = new StackPanel { Margin = new Thickness(24, 0, 14, 20) }; readonly Grid tout = new Grid(); readonly StackPanel choix = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center }; bool dialogue, ferme, essai; ScrollViewer defile;
+        public static void Basculer() { if (ouverte != null) { ouverte.Partir(); return; } ouverte = Avance.Prendre(() => new Galerie()); ouverte.Garnir(false); Ui.Devant(ouverte); }
+        public static Galerie Vide() { return new Galerie(); } Galerie() { Ui.Preparer(this, true); Title = "GlowUp - fonds d’écran"; FontFamily = Police.Texte; } Galerie(bool ap) : this() { Garnir(ap); }
+        void Garnir(bool ap)
         {
-            essai = ap; Ui.Preparer(this, true); Title = "GlowUp - fonds d’écran"; FontFamily = Police.Texte; Width = L + 2 * M; Height = H + 2 * M; Left = Math.Round((SystemParameters.PrimaryScreenWidth - L) / 2) - M; Top = Math.Round((SystemParameters.PrimaryScreenHeight - H) / 2) + 4 - M; double gx = Left + M, gy = Top + M;
+            essai = ap; Width = L + 2 * M; Height = H + 2 * M; Left = Math.Round((SystemParameters.PrimaryScreenWidth - L) / 2) - M; Top = Math.Round((SystemParameters.PrimaryScreenHeight - H) / 2) + 4 - M; double gx = Left + M, gy = Top + M;
             TextElement.SetFontFamily(tout, Police.Texte); TextElement.SetForeground(tout, Brushes.White); TextElement.SetFontSize(tout, 13); TextOptions.SetTextFormattingMode(tout, TextFormattingMode.Display); tout.Width = L; tout.Height = H; tout.Margin = new Thickness(M); tout.HorizontalAlignment = HorizontalAlignment.Left; tout.VerticalAlignment = VerticalAlignment.Top;
             var z = ap ? Verre.Papier((int)gx, (int)gy, (int)L, (int)H, 26) : Verre.Ecran((int)gx, (int)gy, (int)L, (int)H, 26); tout.Children.Add(Verre.Plaque(Verre.Cuire(z, gx, gy, L, H, 24, .62, .5)));
-            tout.Children.Add(new TextBlock { Text = Tr._("Fond d’écran"), FontSize = 19, FontWeight = FontWeights.SemiBold, Margin = new Thickness(24, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }); var f = Rond("croix", Close); f.Margin = new Thickness(0, 18, 20, 0); tout.Children.Add(f);
+            tout.Children.Add(new TextBlock { Text = Tr._("Fond d’écran"), FontSize = 19, FontWeight = FontWeights.SemiBold, Margin = new Thickness(24, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }); var f = Rond("croix", Partir); f.Margin = new Thickness(0, 18, 20, 0); tout.Children.Add(f);
             var dos = Bouton(Tr._("Ouvrir le dossier"), delegate { Directory.CreateDirectory(Fonds.Dossier); Barre.Ouvrir(Fonds.Dossier); Close(); }); dos.Margin = new Thickness(0, 18, 56, 0); var aj = Bouton(Tr._("Ajouter une photo…"), Ajouter); aj.Margin = new Thickness(0, 18, 190, 0); tout.Children.Add(dos); tout.Children.Add(aj);
-            defile = new ScrollViewer { Content = pile, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; tout.Children.Add(defile); choix.VerticalAlignment = VerticalAlignment.Bottom; choix.Margin = new Thickness(0, 0, 0, 14); choix.Height = 28; tout.Children.Add(choix); Content = tout; Remplir();
-            Deactivated += delegate { if (!dialogue && !ferme) Close(); }; Closing += delegate { ferme = true; if (ouverte == this) ouverte = null; }; KeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Escape) Close(); }; if (!ap) tout.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 160));
+            defile = new ScrollViewer { Content = pile, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; tout.Children.Add(defile); choix.VerticalAlignment = VerticalAlignment.Bottom; choix.Margin = new Thickness(0, 0, 0, 14); choix.Height = 28; tout.Children.Add(choix); Content = tout; Remplir(); if (!ap) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate { regarde = true; if (!ferme && Recu() != null) Remplir(); }));
+            Deactivated += delegate { if (!dialogue && !ferme) Partir(); }; Closing += delegate { ferme = true; if (ouverte == this) ouverte = null; Oublier(); }; KeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Escape) Partir(); }; if (!ap) tout.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 160));
         }
+        void Partir() { if (ferme) return; ferme = true; if (ouverte == this) ouverte = null; var a = Ui.Anim(1, 0, 120); a.Completed += delegate { Close(); }; tout.BeginAnimation(OpacityProperty, a); }
         void Ajouter()
         {
-            dialogue = true; try { var d = new Microsoft.Win32.OpenFileDialog { Filter = Tr._("Images|*.jpg;*.jpeg;*.png;*.bmp"), Title = Tr._("Choisir une photo") }; if (d.ShowDialog(this) != true) return; Directory.CreateDirectory(Fonds.Dossier); string c = System.IO.Path.Combine(Fonds.Dossier, System.IO.Path.GetFileName(d.FileName)); if (!File.Exists(c)) File.Copy(d.FileName, c); Fonds.Choisir("photo:" + System.IO.Path.GetFileNameWithoutExtension(c) + "|auto"); Remplir(); }
-            catch (Exception e) { Journal.Noter("galerie", e); } finally { dialogue = false; Activate(); }
+            dialogue = true; try { if (Importer(this)) Remplir(); } finally { dialogue = false; Activate(); }
+        }
+        // Une photo choisie sur le PC est copiee dans le dossier des fonds, puis posee.
+        public static bool Importer(Window w)
+        {
+            try { var d = new Microsoft.Win32.OpenFileDialog { Filter = Tr._("Images|*.jpg;*.jpeg;*.png;*.bmp"), Title = Tr._("Choisir une photo") }; if (d.ShowDialog(w) != true) return false; Directory.CreateDirectory(Fonds.Dossier); string c = System.IO.Path.Combine(Fonds.Dossier, System.IO.Path.GetFileName(d.FileName)); if (!File.Exists(c)) File.Copy(d.FileName, c); Fonds.Choisir("photo:" + System.IO.Path.GetFileNameWithoutExtension(c) + "|auto"); return true; }
+            catch (Exception e) { Journal.Noter("galerie", e); return false; }
         }
         static Border Rond(string s, Action a) { var b = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Dessin.B("#26FFFFFF"), Child = new Sym(s, 14, Brushes.White), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top }; Ui.Reagir(b, 1.1); b.MouseLeftButtonUp += delegate { a(); }; return b; }
         static Border Bouton(string t, Action a) { var b = new Border { Height = 26, CornerRadius = new CornerRadius(13), Background = Dessin.B("#26FFFFFF"), Padding = new Thickness(12, 0, 12, 0), Child = new TextBlock { Text = t, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top }; b.MouseLeftButtonUp += delegate { a(); }; b.MouseEnter += delegate { b.Background = Dessin.B("#42FFFFFF"); }; b.MouseLeave += delegate { b.Background = Dessin.B("#26FFFFFF"); }; return b; }
@@ -126,7 +135,7 @@ namespace GlowUp
         {
             pile.Children.Clear(); choix.Children.Clear(); defile.Margin = new Thickness(0, 58, 6, 2); string c = Fonds.Actuel; pile.Children.Add(Titre(Tr._("Vagues de GlowUp"))); var g = new WrapPanel(); pile.Children.Add(g); string b = AppDomain.CurrentDomain.BaseDirectory;
             g.Children.Add(Carte(Tr._("Automatique"), System.IO.Path.Combine(b, "fond-jour.png"), System.IO.Path.Combine(b, "fond-nuit.png"), c == "vagues:auto", "vagues:auto")); foreach (var a in new[] { "aube", "jour", "soir", "nuit" }) g.Children.Add(Carte(Tr._(char.ToUpper(a[0]) + a.Substring(1)), System.IO.Path.Combine(b, "fond-" + a + ".png"), null, c == "vagues:" + a, "vagues:" + a));
-            pile.Children.Add(Rangee(Titre(Tr._("Dessinés par GlowUp")), Bouton(Tr._("Surprends-moi"), delegate { Tirer(Toile.Hasard()); }))); g = new WrapPanel(); pile.Children.Add(g); string vu = c.StartsWith("dessin:") ? c.Substring(7) : null, recu = Recu(); var t = Toile.Choisis.Select(x => x[0]).ToList(); if (recu != null && !t.Contains(recu)) t.Insert(0, recu); if (vu != null && !t.Contains(vu)) t.Insert(0, vu);
+            pile.Children.Add(Rangee(Titre(Tr._("Dessinés par GlowUp")), Bouton(Tr._("Surprends-moi"), delegate { Tirer(Toile.Hasard()); }))); g = new WrapPanel(); pile.Children.Add(g); string vu = c.StartsWith("dessin:") ? c.Substring(7) : null, recu = regarde ? Recu() : null; var t = Toile.Choisis.Select(x => x[0]).ToList(); if (recu != null && !t.Contains(recu)) t.Insert(0, recu); if (vu != null && !t.Contains(vu)) t.Insert(0, vu);
             foreach (var x in t) g.Children.Add(Carte(Toile.Nom(x), "dessin:" + x + "#2", Toile.SuitLHeure(x) ? "dessin:" + x + "#0" : null, x == vu, "dessin:" + x)); if (vu != null) { string v0 = vu; var co = Bouton(Tr._("Copier le code de ce fond"), delegate { try { Clipboard.SetText("glowup:" + v0); } catch (System.Runtime.InteropServices.ExternalException) { } }); co.HorizontalAlignment = HorizontalAlignment.Center; choix.Children.Add(co); defile.Margin = new Thickness(0, 58, 6, 54); }
             var l = Fonds.Familles(); if (l.Count == 0) { pile.Children.Add(Photos_()); pile.Children.Add(new TextBlock { Text = Tr._("Ajoute tes photos : deux images nommées « Lac - jour » et « Lac - nuit » changent toutes seules avec l’heure."), Opacity = .6, TextWrapping = TextWrapping.Wrap, FontSize = 12 }); return; }
             pile.Children.Add(Photos_()); g = new WrapPanel(); pile.Children.Add(g);
@@ -137,10 +146,11 @@ namespace GlowUp
             }
         }
         // Un code copie (« glowup:soie:lilas:48213 », envoye par un ami) devient une carte.
+        bool regarde; // apres l'ouverture : le presse-papiers d'une autre application peut mettre un moment a repondre
         string Recu() { if (essai) return null; try { string t = Clipboard.ContainsText() ? Clipboard.GetText().Trim() : ""; return t.Length < 60 && t.StartsWith("glowup:") && Toile.Valide(t.Substring(7)) ? t.Substring(7) : null; } catch (System.Runtime.InteropServices.ExternalException) { return null; } }
         void Tirer(string cle) { if (ouverte != this) return; Fonds.Dessiner(cle, delegate { if (ouverte == this) Remplir(); }); }
         static Grid Rangee(params FrameworkElement[] l) { var g = new Grid { Margin = new Thickness(0, 0, 10, 0) }; foreach (var x in l) { x.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(x); } return g; }
-        Grid Photos_() { return Rangee(Titre(Tr._("Photos")), Bouton(Tr._("Les fonds du Mac…"), delegate { Barre.Ouvrir(!Tr.Francais ? "https://github.com/DigitalEliteSites/glowup/blob/main/docs/wallpapers.md" : "https://github.com/DigitalEliteSites/glowup/blob/main/docs/wallpapers.fr.md"); Close(); })); }
+        Grid Photos_() { return Rangee(Titre(Tr._("Photos")), Bouton(Tr._("D’autres fonds…"), delegate { Barre.Ouvrir(!Tr.Francais ? "https://github.com/DigitalEliteSites/glowup/blob/main/docs/wallpapers.md" : "https://github.com/DigitalEliteSites/glowup/blob/main/docs/wallpapers.fr.md"); Close(); })); }
         static TextBlock Titre(string t) { return new TextBlock { Text = t, FontWeight = FontWeights.SemiBold, FontSize = 13.5, Margin = new Thickness(2, 8, 0, 8) }; }
         FrameworkElement Carte(string nom, string f, string f2, bool choisi, string cle)
         {
@@ -150,10 +160,20 @@ namespace GlowUp
         }
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, BitmapSource> vignettes = new System.Collections.Concurrent.ConcurrentDictionary<string, BitmapSource>();
         static BitmapSource Vignette(string f) { return vignettes.GetOrAdd(f, delegate(string k) { int d = k.IndexOf('#'); return Toile.Peindre(k.Substring(7, d - 7), 268, 168, k[d + 1] - '0'); }); }
-        Image Charger(string f)
+        // Deux peintres, moins presses que l'affichage : lancees toutes ensemble, les images figeaient l'ouverture un tiers de seconde.
+        static readonly Dictionary<string, BitmapSource> pretes = new Dictionary<string, BitmapSource>(); static readonly Queue<Action> aFaire = new Queue<Action>(); static int peintres;
+        static void Peindre(Action a)
         {
-            var i = new Image { Stretch = Stretch.UniformToFill, Width = 134, Height = 84, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; Func<BitmapSource> lire = delegate { if (f.StartsWith("dessin:")) return Vignette(f); var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 268; b.UriSource = new Uri(f); b.EndInit(); b.Freeze(); return b; };
-            if (!f.StartsWith("dessin:") && !File.Exists(f)) return i; if (essai) { i.Source = lire(); return i; } Task.Run(lire).ContinueWith(t => Dispatcher.BeginInvoke(new Action(delegate { if (!t.IsFaulted) i.Source = t.Result; }))); return i;
+            lock (aFaire) { aFaire.Enqueue(a); if (peintres == 2) return; peintres++; }
+            new Thread(delegate() { while (true) { Action x; lock (aFaire) { if (aFaire.Count == 0) { peintres--; return; } x = aFaire.Dequeue(); } try { x(); } catch (Exception e) { Journal.Noter("galerie", e.Message); } } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "galerie" }.Start();
+        }
+        public static void Oublier() { var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) }; t.Tick += delegate { t.Stop(); if (ouverte == null) lock (pretes) pretes.Clear(); }; t.Start(); } // rendues si on ne revient pas
+        Image Charger(string f) { return Vue(f, 134, 84, essai, delegate { return ferme; }); }
+        public static Image Vue(string f, double large, double haut, bool essai, Func<bool> mort)
+        {
+            var i = new Image { Stretch = Stretch.UniformToFill, Width = large, Height = haut, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; Func<BitmapSource> lire = delegate { if (f.StartsWith("dessin:")) return Vignette(f); var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 268; b.UriSource = new Uri(f); b.EndInit(); b.Freeze(); return b; };
+            if (essai) { if (f.StartsWith("dessin:") || File.Exists(f)) i.Source = lire(); return i; } BitmapSource la; lock (pretes) pretes.TryGetValue(f, out la); if (la != null) { i.Source = la; return i; }
+            var ici = Dispatcher.CurrentDispatcher; Peindre(delegate { if (mort()) return; BitmapSource b; lock (pretes) pretes.TryGetValue(f, out b); if (b == null) { if (!f.StartsWith("dessin:") && !File.Exists(f)) return; b = lire(); lock (pretes) pretes[f] = b; } ici.BeginInvoke(DispatcherPriority.Background, new Action(delegate { i.Source = b; })); }); return i;
         }
         public static BitmapSource Apercu() { var g = new Galerie(true); g.Content = null; g.tout.Margin = new Thickness(g.Left + M, g.Top + M, 0, 0); var f = Spotlight.Fenetre(); TextElement.SetFontFamily(f, Police.Texte); f.Children.Add(g.tout); return Dessin.Rendu(f, 1366, 768); }
     }

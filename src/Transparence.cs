@@ -33,7 +33,7 @@ namespace GlowUp
         public void Etirer(double v) { z.BeginAnimation(ScaleTransform.ScaleXProperty, null); z.BeginAnimation(ScaleTransform.ScaleYProperty, null); double e = Math.Min(.22, Math.Abs(v)); z.ScaleX = 1 + e; z.ScaleY = 1 - e * .55; }
     }
 
-    class ReglageVerre : Window
+    class ReglageVerre : Vitre
     {
         static ReglageVerre ouvert; public static void Montrer() { if (ouvert == null) { ouvert = new ReglageVerre(null); ouvert.Closed += delegate { ouvert = null; }; } Ui.Devant(ouvert); }
         const int M = Verre.Marge + 4; const double L = 352, H = 236; readonly Grid corps = new Grid { Width = L, Height = H, Margin = new Thickness(M), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; readonly Glissiere curseur = new Glissiere(L - 52, true); readonly TextBlock[] noms = new TextBlock[3]; readonly DispatcherTimer apres = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(170) }; Image fond; byte[] brut; double x, y; readonly bool essai;

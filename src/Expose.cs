@@ -23,7 +23,7 @@ namespace GlowUp
         [DllImport("dwmapi.dll")] public static extern int DwmUpdateThumbnailProperties(IntPtr t, ref VIGNETTE p);
     }
 
-    class Expose : Window
+    class Expose : Vitre
     {
         class Vue { public IntPtr H, T, P; public Calque C; public Pastilles Dessin; public Rect De, A; public string Nom; public Border Anneau; public FrameworkElement Mot; }
         static Expose ouvert; static DateTime clos; public static bool Ouvert { get { return ouvert != null; } }
@@ -126,16 +126,18 @@ namespace GlowUp
     }
 
     // « A propos de ce PC » : le modele, la puce, la memoire. Aucun numero de serie n'est lu.
-    class APropos : Window
+    class APropos : Vitre
     {
         static APropos ouvert; public static void Montrer() { if (ouvert == null) { ouvert = new APropos(); ouvert.Closed += delegate { ouvert = null; }; } Ui.Devant(ouvert); }
         readonly TextBlock nom = new TextBlock { FontSize = 21, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, 16, 14, 1) }, genre = new TextBlock { FontSize = 11.5, Opacity = .55, TextAlignment = TextAlignment.Center }; readonly Grid table = new Grid { Margin = new Thickness(18, 18, 14, 18) }; Grid corps;
         static string Lire(string classe, string champ) { try { using (var s = new System.Management.ManagementObjectSearcher("SELECT " + champ + " FROM " + classe)) foreach (System.Management.ManagementObject o in s.Get()) { var v = o[champ]; if (v != null) return v.ToString().Trim(); } } catch (System.Management.ManagementException) { } return ""; }
-        static string[,] Fiche()
+        public static string Modele { get { if (modele == null) modele = Lire("Win32_ComputerSystem", "Model"); string m = modele.Replace(" Notebook PC", "").Replace(" Laptop PC", ""); return m.Length == 0 ? Environment.MachineName : m; } }
+        // Le nom de Windows et sa version : « Windows 11 Pro », « 25H2 ».
+        static string[] systeme; public static string[] Systeme { get { if (systeme == null) using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) { string n = (string)k.GetValue("ProductName", "Windows"); int num; if (int.TryParse((string)k.GetValue("CurrentBuildNumber", "0"), out num) && num >= 22000) n = n.Replace("Windows 10", "Windows 11"); systeme = new[] { n, (string)k.GetValue("DisplayVersion", "") }; } return systeme; } }
+        public static string[,] Fiche()
         {
-            string puce = Lire("Win32_Processor", "Name").Replace("(R)", "").Replace("(TM)", "").Split('@')[0].Replace("CPU", "").Trim(); while (puce.Contains("  ")) puce = puce.Replace("  ", " "); double go; double.TryParse(Lire("Win32_ComputerSystem", "TotalPhysicalMemory"), out go); var d = new System.IO.DriveInfo("C"); int b = Environment.OSVersion.Version.Build;
-            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) { string v = (string)k.GetValue("DisplayVersion", ""), n = (string)k.GetValue("ProductName", "Windows"), nb = (string)k.GetValue("CurrentBuildNumber", b.ToString()); int num; if (int.TryParse(nb, out num) && num >= 22000) n = n.Replace("Windows 10", "Windows 11"); string gr = Lire("Win32_VideoController", "Name").Replace("(R)", "");
-                return new[,] { { Tr._("Puce"), puce }, { Tr._("Graphismes"), gr }, { Tr._("Mémoire"), Math.Round(go / 1073741824) + Tr._(" Go") }, { Tr._("Disque C:"), Math.Round(d.TotalFreeSpace / 1073741824.0) + Tr._(" Go libres sur ") + Math.Round(d.TotalSize / 1073741824.0) }, { Tr._("Système"), n + (v.Length > 0 ? " " + v : "") } }; }
+            string puce = Lire("Win32_Processor", "Name").Replace("(R)", "").Replace("(TM)", "").Split('@')[0].Replace("CPU", "").Trim(); while (puce.Contains("  ")) puce = puce.Replace("  ", " "); double go; double.TryParse(Lire("Win32_ComputerSystem", "TotalPhysicalMemory"), out go); var d = new System.IO.DriveInfo("C"); string gr = Lire("Win32_VideoController", "Name").Replace("(R)", "");
+            return new[,] { { Tr._("Puce"), puce }, { Tr._("Graphismes"), gr }, { Tr._("Mémoire"), Math.Round(go / 1073741824) + Tr._(" Go") }, { Tr._("Disque C:"), Math.Round(d.TotalFreeSpace / 1073741824.0) + Tr._(" Go libres sur ") + Math.Round(d.TotalSize / 1073741824.0) }, { Tr._("Système"), string.Join(" ", Systeme).Trim() } };
         }
         APropos()
         {
@@ -143,19 +145,21 @@ namespace GlowUp
             corps = new Grid { Width = L, Height = H, Margin = new Thickness(M), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; TextElement.SetFontFamily(corps, Police.Texte); TextOptions.SetTextFormattingMode(corps, TextFormattingMode.Display); corps.Children.Add(Verre.Plaque(Verre.Cuire(Verre.Ecran((int)x, (int)y, (int)L, (int)H, 26), x, y, L, H, 14, .62, .3)));
             var feu = new Canvas { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; for (int i = 0; i < 3; i++) { var e = new Ellipse { Width = 12, Height = 12, Fill = Dessin.B(i == 0 ? "#FF5F57" : "#5C5C61") }; Canvas.SetLeft(e, 14 + 20 * i); Canvas.SetTop(e, 14); feu.Children.Add(e); if (i == 0) { e.Cursor = Cursors.Hand; e.MouseLeftButtonUp += delegate { Close(); }; } }
             var p = new StackPanel { Margin = new Thickness(0, 46, 0, 0) }; p.Children.Add(Portable()); p.Children.Add(nom); p.Children.Add(genre); table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) }); table.ColumnDefinitions.Add(new ColumnDefinition()); p.Children.Add(table);
-            var b = new Border { CornerRadius = new CornerRadius(7), Background = Dessin.B("#33FFFFFF"), Height = 25, Width = 118, HorizontalAlignment = HorizontalAlignment.Center, Child = new TextBlock { Text = Tr._("Plus d’infos…"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }; b.MouseLeftButtonUp += delegate { Barre.Ouvrir("ms-settings:about"); Close(); }; p.Children.Add(b); corps.Children.Add(p); corps.Children.Add(feu); Content = corps;
-            string m = Lire("Win32_ComputerSystem", "Model"); nom.Text = m.Replace(" Notebook PC", "").Replace(" Laptop PC", ""); if (nom.Text.Length == 0) nom.Text = Environment.MachineName; genre.Text = m.Contains("Notebook") || m.Contains("Laptop") ? Tr._("Ordinateur portable") : ""; System.Threading.Tasks.Task.Run(() => Fiche()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(delegate { if (t.IsFaulted) Journal.Noter("à propos", t.Exception); else Remplir(t.Result); })));
+            var b = new Border { CornerRadius = new CornerRadius(7), Background = Dessin.B("#33FFFFFF"), Height = 25, Width = 118, HorizontalAlignment = HorizontalAlignment.Center, Child = new TextBlock { Text = Tr._("Plus d’infos…"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } }; b.MouseLeftButtonUp += delegate { Close(); Preferences.Ouvrir("infos"); }; p.Children.Add(b); corps.Children.Add(p); corps.Children.Add(feu); Content = corps;
+            nom.Text = genre.Text = " "; if (fiche != null) { Nommer(); Remplir(fiche); } System.Threading.Tasks.Task.Run(delegate { if (modele == null) { modele = Lire("Win32_ComputerSystem", "Model"); Dispatcher.BeginInvoke(new Action(Nommer)); } return Fiche(); }).ContinueWith(t => Dispatcher.BeginInvoke(new Action(delegate { if (t.IsFaulted) Journal.Noter("à propos", t.Exception); else { fiche = t.Result; Remplir(fiche); } })));
             KeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Escape) Close(); }; corps.MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { if (e.OriginalSource is Ellipse) return; try { DragMove(); } catch (InvalidOperationException) { } };
         }
+        static string modele; static string[,] fiche; // montree tout de suite, puis relue : seule la place libre change
+        void Nommer() { string m = modele ?? ""; nom.Text = m.Replace(" Notebook PC", "").Replace(" Laptop PC", ""); if (nom.Text.Length == 0) nom.Text = Environment.MachineName; genre.Text = m.Contains("Notebook") || m.Contains("Laptop") ? Tr._("Ordinateur portable") : ""; }
         void Remplir(string[,] f)
         {
-            for (int i = 0; i < f.GetLength(0); i++) { table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); var a = new TextBlock { Text = f[i, 0], FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 0, 8, 7) }; var b = new TextBlock { Text = f[i, 1], FontSize = 11.5, Opacity = .72, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 7) }; Grid.SetRow(a, i); Grid.SetRow(b, i); Grid.SetColumn(b, 1); table.Children.Add(a); table.Children.Add(b); }
+            table.Children.Clear(); table.RowDefinitions.Clear(); for (int i = 0; i < f.GetLength(0); i++) { table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); var a = new TextBlock { Text = f[i, 0], FontSize = 11.5, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 0, 8, 7) }; var b = new TextBlock { Text = f[i, 1], FontSize = 11.5, Opacity = .72, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 7) }; Grid.SetRow(a, i); Grid.SetRow(b, i); Grid.SetColumn(b, 1); table.Children.Add(a); table.Children.Add(b); }
         }
-        static FrameworkElement Portable()
+        public static FrameworkElement Portable()
         {
-            var c = new Canvas { Width = 176, Height = 108, HorizontalAlignment = HorizontalAlignment.Center }; var e = new Border { Width = 146, Height = 96, CornerRadius = new CornerRadius(8, 8, 0, 0), Background = Dessin.B("#0A0A0C"), BorderBrush = Dessin.B("#6E7078"), BorderThickness = new Thickness(1), Padding = new Thickness(4, 4, 4, 6), Child = new Border { CornerRadius = new CornerRadius(4, 4, 0, 0), Background = new ImageBrush(Dessin.ImageFond(320)) { Stretch = Stretch.UniformToFill } } }; Canvas.SetLeft(e, 15); c.Children.Add(e);
+            var c = new Canvas { Width = 176, Height = 108, HorizontalAlignment = HorizontalAlignment.Center }; var e = new Border { Width = 146, Height = 96, CornerRadius = new CornerRadius(8, 8, 0, 0), Background = Dessin.B("#0A0A0C"), BorderBrush = Dessin.B("#6E7078"), BorderThickness = new Thickness(1), Padding = new Thickness(4, 4, 4, 6), Child = new Border { CornerRadius = new CornerRadius(4, 4, 0, 0), Background = new ImageBrush(Dessin.FondReduit(320)) { Stretch = Stretch.UniformToFill } } }; Canvas.SetLeft(e, 15); c.Children.Add(e);
             var n = new Path { Data = Geometry.Parse("M 78,4 H 98 V 6 A 2,2 0 0 1 96,8 H 80 A 2,2 0 0 1 78,6 Z"), Fill = Dessin.B("#0A0A0C") }; c.Children.Add(n); c.Children.Add(new Path { Data = Geometry.Parse("M 2,96 H 174 V 98.6 A 6,5 0 0 1 168,103 H 8 A 6,5 0 0 1 2,98.6 Z"), Fill = new LinearGradientBrush(Dessin.C("#D5D7DC"), Dessin.C("#8E9098"), 90) }); c.Children.Add(new Path { Data = Geometry.Parse("M 74,96 H 102 A 3,3 0 0 1 99,99 H 77 A 3,3 0 0 1 74,96 Z"), Fill = Dessin.B("#9A9CA4") }); return c;
         }
-        public static System.Windows.Media.Imaging.BitmapSource Apercu() { var a = new APropos(); a.Remplir(Fiche()); a.Content = null; var g = new Grid { Width = a.Width, Height = a.Height }; TextElement.SetForeground(g, Brushes.White); g.Children.Add(new Rectangle { Fill = Dessin.B("#3E4C8C") }); g.Children.Add(a.corps); return Dessin.Rendu(g, (int)a.Width, (int)a.Height); }
+        public static System.Windows.Media.Imaging.BitmapSource Apercu() { modele = Lire("Win32_ComputerSystem", "Model"); fiche = Fiche(); var a = new APropos(); a.Content = null; var g = new Grid { Width = a.Width, Height = a.Height }; TextElement.SetForeground(g, Brushes.White); g.Children.Add(new Rectangle { Fill = Dessin.B("#3E4C8C") }); g.Children.Add(a.corps); return Dessin.Rendu(g, (int)a.Width, (int)a.Height); }
     }
 }

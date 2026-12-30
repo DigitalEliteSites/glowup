@@ -33,7 +33,7 @@ namespace GlowUp
     static class Photographe
     {
         public static bool Voulu { get { return Reglages.Lire("capture") && W32.Echelle <= 1.001; } } // ecran agrandi par Windows : son outil d'origine prend de vrais pixels, il garde la main
-        public static void Lancer() { if (!Voulu) { Barre.Ouvrir("ms-screenclip:"); return; } if (Viseur.Ouvert != null) { Viseur.Ouvert.Quitter(); return; } Vignette.Ranger(true); var v = new Viseur(null); Ui.Devant(v); }
+        public static void Lancer() { if (W32.Echelle > 1.001) { Barre.Ouvrir("ms-screenclip:"); return; } if (Viseur.Ouvert != null) { Viseur.Ouvert.Quitter(); return; } Vignette.Ranger(true); var v = new Viseur(null); Ui.Devant(v); }
 
         public static BitmapSource Ecran()
         {
@@ -70,7 +70,7 @@ namespace GlowUp
     }
 
     // L'ecran est photographie avant l'ouverture : les menus et les videos restent comme ils etaient.
-    class Viseur : Window
+    class Viseur : Vitre
     {
         class Cible { public IntPtr H; public Rect Ou; public bool Pleine; }
         public static Viseur Ouvert; const int Zone = 0, Fenetre = 1;
@@ -86,7 +86,7 @@ namespace GlowUp
             racine.Children.Add(new Image { Source = photo, Stretch = Stretch.None, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }); racine.Children.Add(voile); racine.Children.Add(cadre); mesure.Child = chiffres; racine.Children.Add(mesure); Outiller(z); Content = racine; TextElement.SetForeground(racine, Brushes.White); TextElement.SetFontFamily(racine, Police.Texte); Changer(Zone);
             MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { a = b = Borner(e.GetPosition(racine)); if (mode == Zone) { tire = true; CaptureMouse(); Opaque(false); } }; MouseMove += delegate(object o, MouseEventArgs e) { Bouger(Borner(e.GetPosition(racine))); }; MouseLeftButtonUp += Lacher; MouseRightButtonUp += delegate { Quitter(); };
             PreviewKeyDown += delegate(object o, KeyEventArgs e) { e.Handled = true; if (e.Key == Key.Escape) Quitter(); else if (e.Key == Key.Enter) Tout(); else if (e.Key == Key.Space && tire) { if (!porte) { porte = true; pris = Borner(Mouse.GetPosition(racine)); } } else if (e.Key == Key.Space && !e.IsRepeat) Changer(1 - mode); else if (e.Key == Key.Snapshot) Quitter(); else e.Handled = false; }; PreviewKeyUp += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Space) porte = false; };
-            Deactivated += delegate { Quitter(); }; Closing += delegate { ferme = true; }; Closed += delegate { if (Ouvert == this) Ouvert = null; };
+            Deactivated += delegate { Quitter(); }; Closing += delegate { ferme = true; }; Closed += delegate { if (Ouvert == this) Ouvert = null; var v = Vers; Vers = null; if (v != null) v(null); };
         }
         Point Borner(Point p) { return new Point(Math.Max(0, Math.Min(L, Math.Round(p.X))), Math.Max(0, Math.Min(H, Math.Round(p.Y)))); }
         void Opaque(bool oui) { outils.IsHitTestVisible = oui; outils.BeginAnimation(OpacityProperty, Ui.Anim(outils.Opacity, oui ? 1 : 0, 120)); }
@@ -125,7 +125,8 @@ namespace GlowUp
             if (couverte || !ecran.Contains(c.Ou) && !c.Pleine) try { var d = W32.Cadre(c.H); i = Genie.Photographier(c.H, d); } catch (Exception e) { Journal.Noter("capture", e); } if (i == null) { var o = c.Ou; if (!c.Pleine) o.Inflate(-1, -1); i = Couper(o); } Finir(c.Pleine ? i : Photographe.Detourer(i, true)); // cachee par une autre : Windows la redessine entiere
         }
         void Tout() { Finir(photo); }
-        void Finir(BitmapSource i) { Quitter(); Photographe.Garder(i); }
+        public Action<BitmapSource> Vers; // la photo est pour quelqu'un d'autre : elle ne va ni sur le disque ni dans le presse-papiers
+        void Finir(BitmapSource i) { var v = Vers; Vers = null; Quitter(); if (v != null) v(i); else Photographe.Garder(i); }
         public void Quitter() { if (ferme) return; ferme = true; Close(); if (avant != IntPtr.Zero && W32.IsWindow(avant)) W32.SetForegroundWindow(avant); }
 
         public static BitmapSource Apercu(bool fenetre)
@@ -135,14 +136,14 @@ namespace GlowUp
     }
 
     // L'image suit la souris pendant qu'on la glisse ; elle ne recoit rien, ce qui est dessous si.
-    class Fantome : Window
+    class Fantome : Vitre
     {
         public Fantome(ImageSource i) { Ui.Preparer(this, true); Title = "GlowUp - image"; ShowActivated = false; double k = Math.Min(1, 130 / i.Width); Width = Math.Round(i.Width * k); Height = Math.Round(i.Height * k); Opacity = .85; IsHitTestVisible = false; Content = new Border { CornerRadius = new CornerRadius(7), Background = new ImageBrush(i) { Stretch = Stretch.Uniform }, BorderBrush = Dessin.B("#B3FFFFFF"), BorderThickness = new Thickness(1.5) }; SourceInitialized += delegate { var h = new WindowInteropHelper(this).Handle; W32.SetWindowLong(h, -20, W32.GetWindowLong(h, -20) | 0x080000A0); }; }
         public void Suivre() { W32.POINT p; if (W32.GetCursorPos(out p)) { Left = p.X + 12; Top = p.Y + 10; } }
     }
 
     // La vignette, en bas a droite : elle attend cinq secondes, plus si la souris est dessus.
-    class Vignette : Window
+    class Vignette : Vitre
     {
         static Vignette ouverte; const int M = 22; readonly Task<string> fichier; readonly BitmapSource image; readonly TranslateTransform glisse = new TranslateTransform(); readonly DispatcherTimer repos = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; readonly Grid carte = new Grid(); readonly List<Border> boutons = new List<Border>(); Point depart; bool appui, ferme, menu;
         public static void Montrer(BitmapSource i, Task<string> f) { Ranger(true); ouverte = new Vignette(i, f, false); ouverte.Show(); ouverte.Entrer(); }
@@ -174,7 +175,7 @@ namespace GlowUp
         }
         void Menu(Point p)
         {
-            menu = true; MenuVerre.Ouvrir(p.X, p.Y, new[] { Article.De(Tr._("Ouvrir"), delegate { Avec(Barre.Ouvrir); }), Article.De(Tr._("Modifier avec Paint"), delegate { Avec(x => Barre.Ouvrir("mspaint.exe", "\"" + x + "\"")); }), Article.De(Tr._("Copier"), delegate { Photographe.Copier(image); }), Article.De(Tr._("Afficher dans le dossier"), delegate { Avec(x => Process.Start("explorer.exe", "/select,\"" + x + "\"")); }), Article.Sep, Article.De(Tr._("Placer dans la corbeille"), Jeter) }, true, delegate { menu = false; if (!ferme) Attendre(2); });
+            menu = true; MenuVerre.Ouvrir(p.X, p.Y, new[] { Article.De(Tr._("Ouvrir"), delegate { Avec(x => Barre.Ouvrir(x)); }), Article.De(Tr._("Modifier avec Paint"), delegate { Avec(x => Barre.Ouvrir("mspaint.exe", "\"" + x + "\"")); }), Article.De(Tr._("Copier"), delegate { Photographe.Copier(image); }), Article.De(Tr._("Afficher dans le dossier"), delegate { Avec(x => Process.Start("explorer.exe", "/select,\"" + x + "\"")); }), Article.Sep, Article.De(Tr._("Placer dans la corbeille"), Jeter) }, true, delegate { menu = false; if (!ferme) Attendre(2); });
         }
         public static BitmapSource Apercu()
         {

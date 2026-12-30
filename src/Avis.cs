@@ -23,7 +23,7 @@ using Path = System.Windows.Shapes.Path;
 
 namespace GlowUp
 {
-    class Avis { public uint Id; public string Appli, Nom, Titre, Texte; public bool Secret, Appel; public ImageSource Image; }
+    class Avis { public DateTime Quand; public uint Id; public string Appli, Nom, Titre, Texte; public bool Secret, Appel; public ImageSource Image; }
 
     static class Notifs
     {
@@ -42,7 +42,16 @@ namespace GlowUp
             try { if (RtlSubscribeWnfStateChangeNotification(out abonne, NOMBRE, 0, f, IntPtr.Zero, IntPtr.Zero, 0, 0) == 0) garde = f; else Journal.Noter("avis", "signal refuse"); } catch (EntryPointNotFoundException) { Journal.Noter("avis", "signal absent"); }
         }
         // « Ne pas deranger » de Windows : rien ne sort non plus dans l'ilot.
-        static bool Calme { get { try { ulong q = CALME; uint t, n = 16; var b = new byte[16]; return NtQueryWnfStateData(ref q, IntPtr.Zero, IntPtr.Zero, out t, b, ref n) == 0 && n >= 4 && BitConverter.ToInt32(b, 0) != 0; } catch (EntryPointNotFoundException) { return false; } } }
+        public static bool Calme { get { try { ulong q = CALME; uint t, n = 16; var b = new byte[16]; return NtQueryWnfStateData(ref q, IntPtr.Zero, IntPtr.Zero, out t, b, ref n) == 0 && n >= 4 && BitConverter.ToInt32(b, 0) != 0; } catch (EntryPointNotFoundException) { return false; } } }
+
+        // Tout ce qui attend, le plus recent d'abord : pour le volet de l'heure. Lu a l'ouverture du volet, jamais garde sur le disque.
+        public static async Task<List<Avis>> Tous()
+        {
+            var r = new List<Avis>(); var e = UserNotificationListener.Current; var s = e.GetAccessStatus(); if (s == UserNotificationListenerAccessStatus.Unspecified) s = await e.RequestAccessAsync().Fin(); Permis = s == UserNotificationListenerAccessStatus.Allowed; if (!Permis) return r;
+            foreach (var n in (await e.GetNotificationsAsync(NotificationKinds.Toast).Fin()).OrderByDescending(x => x.CreationTime).Take(40)) { var a = Faire(n); if (a == null) continue; a.Quand = n.CreationTime.LocalDateTime; a.Image = await Portrait(a.Appli, n); r.Add(a); } return r;
+        }
+        public static void Jeter(uint n) { Task.Run(delegate { try { UserNotificationListener.Current.RemoveNotification(n); } catch (Exception e) { Journal.Noter("avis", e.GetType().Name); } }); }
+        public static void Vider() { Task.Run(delegate { try { UserNotificationListener.Current.ClearNotifications(); } catch (Exception e) { Journal.Noter("avis", e.GetType().Name); } }); }
 
         // Un seul regard a la fois ; un signal recu pendant ce temps en demande un autre.
         static void Regarder()
@@ -68,6 +77,8 @@ namespace GlowUp
         static readonly char[] barre = { '|' }; static string[][] Discretes { get { return Reglages.Texte("avisdiscrets", "").Split(barre, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('>')).ToArray(); } }
         static bool Meme(string nom, string q) { return nom != null && nom.StartsWith(q, StringComparison.OrdinalIgnoreCase) && (nom.Length == q.Length || !char.IsLetterOrDigit(nom[q.Length])); } // « Nom » vaut aussi pour « Nom Beta »
         static string Discret(string nom, List<string> t) { foreach (var p in Discretes) if (Meme(nom, p[0]) || t.Any(x => x.Trim() == p[0] || p.Length > 1 && p[1] != "" && x.IndexOf(p[1], StringComparison.OrdinalIgnoreCase) >= 0)) return p[0]; return null; }
+        // Une appli dont on cache les messages, reconnue au titre de sa fenetre.
+        public static bool Discrete(string titre) { return Discretes.Any(p => p[0].Trim().Length > 2 && System.Text.RegularExpressions.Regex.IsMatch(titre ?? "", @"(?:^|[^\w])" + System.Text.RegularExpressions.Regex.Escape(p[0].Trim()) + @"(?:$|[^\w])")); }
         public static bool EstDiscret(string nom) { return Discretes.Any(p => Meme(nom, p[0])); }
         public static void Taire(string nom) { var l = Discretes.ToList(); if (l.RemoveAll(p => Meme(nom, p[0])) == 0) l.Add(new[] { nom }); Reglages.Ecrire("avisdiscrets", string.Join("|", l.Select(p => string.Join(">", p)))); }
         static Avis Faire(UserNotification n)
@@ -202,10 +213,10 @@ namespace GlowUp
             yield return Article.Bascule(Tr._("Avec le nom et le message"), "avistexte", null); yield return Article.Choix(Tr._("Garder aussi la bannière de Windows"), Banniere.Gardee, delegate { Reglages.Ecrire("avisbanniere", !Banniere.Gardee); Banniere.Regler(); }); yield return Article.Sep; yield return Article.Entete(Tr._("Applications")); var l = Notifs.Applications.OrderBy(x => x[2], StringComparer.CurrentCultureIgnoreCase).ToList(); if (l.Count == 0) yield return Article.Info(Tr._("Elles apparaissent ici à leur première notification"));
             foreach (var x in l) { string id = x[1]; yield return Article.Choix(x[2] + (Notifs.EstDiscret(x[2]) ? Tr._(" · toujours discret") : ""), x[0] != "0", delegate { Notifs.Basculer(id); }); }
             if (l.Count > 0) yield return Article.Sous(Tr._("Toujours discrètes (ni nom ni message)"), delegate { return l.Select(x => Article.Choix(x[2], Notifs.EstDiscret(x[2]), delegate { Notifs.Taire(x[2]); })); });
-            yield return Article.Sep; yield return Article.De(Tr._("Essayer un message"), delegate { Montre(false); }); yield return Article.De(Tr._("Essayer un appel"), delegate { Montre(true); }); yield return Article.De(Tr._("Réglages de Windows…"), delegate { Barre.Ouvrir("ms-settings:notifications"); });
+            yield return Article.Sep; yield return Article.De(Tr._("Essayer un message"), delegate { Montre(false); }); yield return Article.De(Tr._("Essayer un appel"), delegate { Montre(true); }); yield return Article.De(Tr._("Réglages Notifications…"), delegate { Preferences.Ouvrir("notifications"); });
         }
         static Avis Exemple(bool appel) { return new Avis { Nom = "GlowUp", Titre = appel ? "Awa" : "Awa", Texte = appel ? Tr._("Appel vocal entrant") : Tr._("On se retrouve à 18 h devant la gare ?"), Appel = appel }; }
-        static void Montre(bool appel) { if (Moi == null) return; Moi.Aviser(Exemple(appel)); if (appel) Moi.Tenir(9000); }
+        public static void Montre(bool appel) { if (Moi == null) return; Moi.Aviser(Exemple(appel)); if (appel) Moi.Tenir(9000); }
         static void DemontrerAvis(Action<bool, Action<Encoche>> ajoute)
         {
             Action<Encoche, Avis> pose = (e, a) => { e.avis = a; e.Mesurer(a); e.Ouvrir("avis"); }; ajoute(true, e => pose(e, Exemple(false))); ajoute(false, e => pose(e, new Avis { Nom = "Messages", Titre = "Famille", Texte = "Moussa : je passe prendre le pain, dites-moi si vous voulez autre chose pour ce soir avant que ça ferme, sinon je rentre" }));

@@ -36,7 +36,7 @@ namespace GlowUp
             {
                 var d = Dispatcher.CurrentDispatcher; Task.Run(() => Telecharger("https://geocoding-api.open-meteo.com/v1/search?count=1&language=" + Tr.C.TwoLetterISOLanguageName + "&name=" + Uri.EscapeDataString(nom))).ContinueWith(t => d.BeginInvoke(new Action(delegate
                 {
-                    object r; if (t.IsFaulted || !t.Result.TryGetValue("results", out r) || ((object[])r).Length == 0) { MessageBox.Show(t.IsFaulted ? Tr._("Pas de connexion.") : Tr._("Ville introuvable : ") + nom, "GlowUp"); return; }
+                    object r; if (t.IsFaulted || !t.Result.TryGetValue("results", out r) || ((object[])r).Length == 0) { Alerte.Dire(t.IsFaulted ? Tr._("Pas de connexion.") : Tr._("Ville introuvable : ") + nom, null); return; }
                     try { suite((Dictionary<string, object>)((object[])r)[0]); } catch (Exception e) { Journal.Noter("ville", e); }
                 })));
             });
@@ -87,7 +87,7 @@ namespace GlowUp
             Task.Run(() => Villes.Telecharger(Adresse(v))).ContinueWith(t => d.BeginInvoke(new Action(delegate { l.EnCours = false; l.Lu = t.IsFaulted ? DateTime.Now.AddMinutes(-27) : DateTime.Now; if (t.IsFaulted) return; l.R = t.Result; fini(); })));
         }
         // Pour l'encoche : ville, temperature, signe, ciel, maximum, minimum. Le meme releve que le widget : une seule demande par demi-heure.
-        static string Defaut { get { return Reglages.Texte("ville", Tr.Francais ? "Paris;48.8534;2.3488" : "London;51.5085;-0.1257"); } }
+        public static string Defaut { get { return Reglages.Texte("ville", Tr.Francais ? "Paris;48.8534;2.3488" : "London;51.5085;-0.1257"); } }
         public static string[] Resume(System.Windows.Threading.Dispatcher d, Action pret)
         {
             string v = Defaut; Releve l; if (!releves.TryGetValue(v, out l)) releves[v] = l = new Releve(); if (d == null) { if (l.R == null) l.R = Villes.Telecharger(Adresse(v)); } else Charger(v, l, d, pret); var r = new string[6]; r[0] = v.Split(';')[0]; if (l.R == null) return r;
@@ -98,7 +98,7 @@ namespace GlowUp
             Villes.Demander(Tr._("Ville pour la météo"), Defaut.Split(';')[0], delegate(Dictionary<string, object> v) { Reglages.Ecrire("ville", v["name"] + ";" + Convert.ToDouble(v["latitude"]).ToString("0.####", CultureInfo.InvariantCulture) + ";" + Convert.ToDouble(v["longitude"]).ToString("0.####", CultureInfo.InvariantCulture)); Encoche.Appliquer(); });
         }
         static string Deg(object o) { return Math.Round(Convert.ToDouble(o)).ToString("0") + "°"; }
-        static string[] Ciel(int k, bool jour)
+        public static string[] Ciel(int k, bool jour)
         {
             if (k == 0) return new[] { jour ? "soleil" : "lune", jour ? Tr._("Ensoleillé") : Tr._("Ciel dégagé") }; if (k <= 2) return new[] { jour ? "eclaircie" : "eclaircienuit", k == 1 ? Tr._("Peu nuageux") : Tr._("Éclaircies") }; if (k == 3) return new[] { "nuage", Tr._("Couvert") }; if (k <= 48) return new[] { "brume", Tr._("Brouillard") };
             if (k <= 57) return new[] { "pluie", Tr._("Bruine") }; if (k <= 67) return new[] { "pluie", Tr._("Pluie") }; if (k <= 77) return new[] { "neige", Tr._("Neige") }; if (k <= 82) return new[] { "pluie", Tr._("Averses") }; if (k <= 86) return new[] { "neige", Tr._("Averses de neige") }; return new[] { "orage", Tr._("Orage") };
@@ -138,7 +138,7 @@ namespace GlowUp
     // ---------- Calendrier et date ----------
     class WCalendrier : Module
     {
-        DateTime vu; int mois; protected override string Accent { get { return "#FF3B30"; } } public override Action Clic { get { return delegate { W32.ToucheWin(0x4E); }; } }
+        DateTime vu; int mois; protected override string Accent { get { return "#FF3B30"; } } public override Action Clic { get { return delegate { Agenda.Basculer(); }; } }
         public override void Battre(bool minute) { if (vu != DateTime.Today) Repasser(); }
         // La molette montre les autres mois ; le mois en cours revient quand la souris s'en va.
         public override bool Defile { get { return true; } } public override void Tourner(int s) { mois = Math.Max(-1200, Math.Min(1200, mois + s)); Repasser(); } public override void Quitte() { if (mois != 0) Glisse(mois > 0 ? -1 : 1, delegate { mois = 0; Repasser(); }); }
@@ -157,7 +157,7 @@ namespace GlowUp
     }
     class WJour : Module
     {
-        DateTime vu; protected override string Accent { get { return "#FF3B30"; } } public override Action Clic { get { return delegate { W32.ToucheWin(0x4E); }; } }
+        DateTime vu; protected override string Accent { get { return "#FF3B30"; } } public override Action Clic { get { return delegate { Agenda.Basculer(); }; } }
         public override void Battre(bool minute) { if (vu != DateTime.Today) Repasser(); }
         protected override void Dessiner()
         {
@@ -175,7 +175,7 @@ namespace GlowUp
             var a = Defaut.Split('|'); var b = (F.Option.Length > 0 ? F.Option : Reglages.Texte("horloges", Defaut)).Split('|'); var r = new string[4][];
             for (int i = 0; i < 4; i++) { r[i] = (i < b.Length ? b[i] : a[i]).Split(';'); try { TimeZoneInfo.FindSystemTimeZoneById(r[i][1]); } catch (Exception e) { Journal.Noter("horloges", e.Message); r[i] = a[i].Split(';'); } } return r;
         }
-        public override Action Clic { get { return delegate { Barre.Ouvrir("ms-clock:"); }; } }
+        public override Action Clic { get { return delegate { Agenda.Basculer(); }; } }
         public override void Battre(bool minute) { if (minute) Repasser(); }
         public override IEnumerable<Article> Options()
         {
@@ -210,7 +210,7 @@ namespace GlowUp
         bool Chanson { get { return genre == "musique" || (genre == "pile" && (force == 1 || (force == 0 && m != null))); } }
         protected override string Accent { get { return "#34C759"; } }
         protected override string[] Palette() { return !Chanson ? null : teinte ?? new[] { "#E63A5E", "#8B2A74", "#FFFFFF", "#FFFFFF" }; }
-        public override Action Clic { get { return Chanson ? (Action)null : delegate { Barre.Ouvrir("ms-settings:powersleep"); }; } }
+        public override Action Clic { get { return Chanson ? (Action)null : delegate { Preferences.Ouvrir("batterie"); }; } }
         public override int Pages { get { return genre == "pile" ? 2 : 1; } } public override double Position { get { return Chanson ? 0 : 1; } } public override void Tourner(int sens) { force = Chanson ? 2 : 1; Refaire(); }
         public override async void Battre(bool minute)
         {
@@ -372,7 +372,7 @@ namespace GlowUp
     class WSysteme : Module
     {
         [StructLayout(LayoutKind.Sequential)] class Memoire { public uint Taille = 64, Charge; public ulong Total, Libre, a, b, c, d, e; } [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] Memoire m);
-        long repos, total; int cpu, mem, disque; double memGo, memTotal, libre; string vu; protected override string Accent { get { return "#0A84FF"; } } public override Action Clic { get { return delegate { System.Diagnostics.Process.Start("taskmgr.exe"); }; } }
+        long repos, total; int cpu, mem, disque; double memGo, memTotal, libre; string vu; protected override string Accent { get { return "#0A84FF"; } } public override Action Clic { get { return delegate { Activite.Basculer(); }; } }
         public override void Battre(bool minute)
         {
             long r, n, u; if (W32.GetSystemTimes(out r, out n, out u)) { long t = n + u; if (total > 0 && t > total) cpu = (int)Math.Round(100.0 * (1 - (double)(r - repos) / (t - total))); repos = r; total = t; } var m = new Memoire(); if (GlobalMemoryStatusEx(m)) { mem = (int)m.Charge; memTotal = m.Total / 1073741824.0; memGo = memTotal - m.Libre / 1073741824.0; }
@@ -403,26 +403,33 @@ namespace GlowUp
     }
 
     // Petite fiche en verre au centre de l'ecran, pour ecrire (les widgets eux-memes ne prennent pas le clavier).
-    class Saisie : Window
+    class Saisie : Vitre
     {
-        public class Champ { public string Nom, Valeur; public bool Long; } bool ferme;
-        public static void Demander(string titre, string valeur, Action<string> suite) { Ouvrir(titre, new[] { new Champ { Valeur = valeur } }, delegate(string[] v) { if (v[0].Length < 2) return " "; suite(v[0]); return null; }); }
+        public class Champ { public string Nom, Valeur; public bool Long, Secret; } bool ferme;
+        public static void Demander(string titre, string valeur, Action<string> suite) { Ouvrir(titre, new[] { new Champ { Valeur = valeur } }, delegate(string[] v) { if (v[0].Length < 2) return Tr._("Deux lettres au moins."); suite(v[0]); return null; }); }
         // « suite » rend null si tout va bien, sinon la phrase a montrer.
-        public static void Ouvrir(string titre, Champ[] champs, Func<string[], string> suite) { Ui.Devant(new Saisie(titre, champs, suite)); }
-        Saisie(string titre, Champ[] champs, Func<string[], string> suite)
+        public static void Ouvrir(string titre, Champ[] champs, Func<string[], string> suite, string faux = null) { Ui.Devant(new Saisie(titre, champs, suite, faux)); }
+        Saisie(string titre, Champ[] champs, Func<string[], string> suite, string faux)
         {
-            const int M = Verre.Marge; bool grand = champs.Any(c => c.Long); double l = grand ? 400 : 340; Ui.Preparer(this, true); Title = "GlowUp - saisie"; FontFamily = Police.Texte; var p = new StackPanel { Margin = new Thickness(20, 16, 20, 16), Width = l - 40 }; p.Children.Add(new TextBlock { Text = titre, FontWeight = FontWeights.SemiBold, FontSize = 14 }); var boites = new List<TextBox>();
+            const int M = Verre.Marge; bool grand = champs.Any(c => c.Long); double l = grand ? 400 : 340; Ui.Preparer(this, true); Title = "GlowUp - saisie"; FontFamily = Police.Texte; var p = new StackPanel { Margin = new Thickness(20, 16, 20, 16), Width = l - 40 }; p.Children.Add(new TextBlock { Text = titre, FontWeight = FontWeights.SemiBold, FontSize = 14 }); var boites = new List<TextBox>(); Control premier = null;
             foreach (var c in champs)
             {
                 if (c.Nom != null) p.Children.Add(new TextBlock { Text = c.Nom, FontSize = 12, Opacity = .7, Margin = new Thickness(2, 11, 0, -4) }); var b = Ui.Champ(14); b.Text = c.Valeur ?? ""; if (c.Long) { b.AcceptsReturn = true; b.TextWrapping = TextWrapping.Wrap; b.VerticalContentAlignment = VerticalAlignment.Top; b.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden; b.FontSize = 13; } boites.Add(b);
+                if (c.Secret)
+                {
+                    // Un mot de passe : des points, et un oeil pour le relire.
+                    var mdp = new PasswordBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brushes.White, CaretBrush = Brushes.White, FontSize = 14, VerticalContentAlignment = VerticalAlignment.Center, Password = b.Text }; b.Visibility = Visibility.Collapsed; mdp.PasswordChanged += delegate { if (mdp.Visibility == Visibility.Visible) b.Text = mdp.Password; };
+                    var oeil = new Border { Width = 26, Height = 26, Background = Brushes.Transparent, Opacity = .6, Child = new Sym("oeil", 17, Brushes.White), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, -4, 0), ToolTip = Tr._("Voir le mot de passe") }; mdp.Margin = b.Margin = new Thickness(0, 0, 26, 0); oeil.MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; bool voir = b.Visibility != Visibility.Visible; if (!voir) mdp.Password = b.Text; mdp.Visibility = voir ? Visibility.Collapsed : Visibility.Visible; b.Visibility = voir ? Visibility.Visible : Visibility.Collapsed; oeil.Opacity = voir ? 1 : .6; if (voir) { b.Focus(); b.CaretIndex = b.Text.Length; } else mdp.Focus(); };
+                    var s = new Grid(); s.Children.Add(mdp); s.Children.Add(b); s.Children.Add(oeil); if (premier == null) premier = mdp; p.Children.Add(new Border { Child = s, Height = 32, Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(10), Background = Dessin.B("#26FFFFFF") }); continue;
+                }
                 p.Children.Add(new Border { Child = b, Height = c.Long ? 168 : 32, Margin = new Thickness(0, 10, 0, 0), Padding = c.Long ? new Thickness(10, 8, 10, 8) : new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(10), Background = Dessin.B("#26FFFFFF") });
             }
-            var bas = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = true }; var alerte = new TextBlock { FontSize = 12, Foreground = Dessin.B("#FFB4AE"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }; var ok = GalerieWidgets.Pilule(Tr._("OK"), true); var non = GalerieWidgets.Pilule(Tr._("Annuler"), false); ok.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(ok, Dock.Right); DockPanel.SetDock(non, Dock.Right); bas.Children.Add(ok); bas.Children.Add(non); bas.Children.Add(alerte); p.Children.Add(bas);
+            var bas = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = true }; var alerte = new TextBlock { FontSize = 12, Foreground = Dessin.B("#FFB4AE"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Text = faux ?? "" }; var ok = GalerieWidgets.Pilule(Tr._("OK"), true); var non = GalerieWidgets.Pilule(Tr._("Annuler"), false); ok.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(ok, Dock.Right); DockPanel.SetDock(non, Dock.Right); bas.Children.Add(ok); bas.Children.Add(non); bas.Children.Add(alerte); p.Children.Add(bas);
             p.Measure(new Size(l, 900)); double h = Math.Ceiling(p.DesiredSize.Height), x = Math.Round((SystemParameters.PrimaryScreenWidth - l) / 2), y = Math.Round((SystemParameters.PrimaryScreenHeight - h) * .36); Left = x - M; Top = y - M; Width = l + 2 * M; Height = h + 2 * M;
             var g = new Grid { Margin = new Thickness(M) }; g.Children.Add(Verre.Plaque(Verre.Cuire(Verre.Ecran((int)x, (int)y, (int)l, (int)h, 14), x, y, l, h, 22, .55, .42))); g.Children.Add(p); Content = g; g.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 120));
             Action fin = delegate { if (!ferme) { ferme = true; Close(); } }; Action<bool> valider = delegate(bool force) { if (ferme) return; string r = suite(boites.Select(b => b.Text.Trim()).ToArray()); if (r == null || force) fin(); else alerte.Text = r; };
             // Cliquer ailleurs ne perd rien : ce qui est ecrit dans une note ou une liste est garde.
-            Closing += delegate { ferme = true; }; Deactivated += delegate { if (grand) valider(true); else fin(); }; Loaded += delegate { boites[0].Focus(); if (champs[0].Long) boites[0].CaretIndex = boites[0].Text.Length; else boites[0].SelectAll(); }; ok.MouseLeftButtonUp += delegate { valider(false); }; non.MouseLeftButtonUp += delegate { fin(); };
+            Closing += delegate { ferme = true; }; Deactivated += delegate { if (grand) valider(true); else fin(); }; Loaded += delegate { if (premier != null) { premier.Focus(); return; } boites[0].Focus(); if (champs[0].Long) boites[0].CaretIndex = boites[0].Text.Length; else boites[0].SelectAll(); }; ok.MouseLeftButtonUp += delegate { valider(false); }; non.MouseLeftButtonUp += delegate { fin(); };
             PreviewKeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Escape) { e.Handled = true; fin(); } else if (e.Key == Key.Enter && ((Keyboard.Modifiers & ModifierKeys.Control) != 0 || !boites.Any(b => b.AcceptsReturn && b.IsKeyboardFocusWithin))) { e.Handled = true; valider(false); } };
         }
     }

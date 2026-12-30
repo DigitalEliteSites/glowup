@@ -71,8 +71,19 @@ namespace GlowUp
         static readonly Dictionary<string, KeyValuePair<string, int>> cartes = new Dictionary<string, KeyValuePair<string, int>>();
         public static string Carte(IPAddress a)
         {
-            string ip = a.ToString(); if (IPAddress.IsLoopback(a)) return "ici"; lock (cartes) { KeyValuePair<string, int> k; if (cartes.TryGetValue(ip, out k) && Environment.TickCount - k.Value < 20000) return k.Key; }
-            var m = new byte[8]; int n = 6; string r = SendARP(BitConverter.ToUInt32(a.GetAddressBytes(), 0), 0, m, ref n) == 0 && n == 6 ? BitConverter.ToString(m, 0, 6).Replace("-", "") : "ip" + ip; lock (cartes) { if (cartes.Count > 100) cartes.Clear(); cartes[ip] = new KeyValuePair<string, int>(r, Environment.TickCount); } return r;
+            string ip = a.ToString(); if (IPAddress.IsLoopback(a)) return "ici"; KeyValuePair<string, int> k; bool vu; lock (cartes) vu = cartes.TryGetValue(ip, out k); if (vu && Environment.TickCount - k.Value < 20000) return k.Key;
+            // Il vient de nous parler : Windows connait deja sa carte. Lui reposer la question par le Wi-Fi peut prendre des secondes quand l'iPhone somnole, ou echouer, et il fallait alors redire oui sur le PC.
+            uint ou = BitConverter.ToUInt32(a.GetAddressBytes(), 0); string r = Voisin(ou); var m = new byte[8]; int n = 6; if (r == null && SendARP(ou, 0, m, ref n) == 0 && n == 6) r = BitConverter.ToString(m, 0, 6).Replace("-", ""); if (r == null && vu && !k.Key.StartsWith("ip") && Environment.TickCount - k.Value < 300000) return k.Key;
+            r = r ?? "ip" + ip; lock (cartes) { if (cartes.Count > 100) cartes.Clear(); cartes[ip] = new KeyValuePair<string, int>(r, Environment.TickCount); } return r;
+        }
+        [DllImport("iphlpapi.dll")] static extern int GetIpNetTable(IntPtr t, ref int n, bool trie);
+        static string Voisin(uint ou)
+        {
+            int n = 0; GetIpNetTable(IntPtr.Zero, ref n, false); if (n <= 0) return null; n += 480; var t = Marshal.AllocHGlobal(n); try
+            {
+                if (GetIpNetTable(t, ref n, false) != 0) return null; int c = Marshal.ReadInt32(t); for (int i = 0; i < c; i++) { var l = IntPtr.Add(t, 4 + i * 24); if (unchecked((uint)Marshal.ReadInt32(l, 16)) != ou || Marshal.ReadInt32(l, 4) != 6 || Marshal.ReadInt32(l, 20) == 2) continue; var m = new byte[6]; Marshal.Copy(IntPtr.Add(l, 8), m, 0, 6); if (m.All(x => x == 0)) continue; return BitConverter.ToString(m).Replace("-", ""); } return null;
+            }
+            finally { Marshal.FreeHGlobal(t); }
         }
     }
 }

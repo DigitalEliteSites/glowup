@@ -54,14 +54,14 @@ namespace GlowUp
         static EventWaitHandle signal;
         static void Reclamer() { if (signal != null) return; W32.GlobalAddAtom("WinMac.Dock.GenieLookup.v3"); signal = new EventWaitHandle(true, EventResetMode.ManualReset, "Local\\WinMac.Dock.UseDefaultMinimize.v1"); }
 
-        public static BitmapSource Photographier(IntPtr h, W32.RECT c)
+        public static BitmapSource Photographier(IntPtr h, W32.RECT c, bool seule = false)
         {
-            int l = c.R - c.L, ht = c.B - c.T; if (l < 8 || ht < 8) return null; W32.RECT r; W32.GetWindowRect(h, out r);
+            int l = c.R - c.L, ht = c.B - c.T; if (l < 8 || ht < 8) return null; if (h == Preferences.Poignee) return Preferences.Photo(); W32.RECT r; W32.GetWindowRect(h, out r);
             using (var b = new GD.Bitmap(l, ht, GI.PixelFormat.Format32bppRgb))
             {
                 using (var g = GD.Graphics.FromImage(b))
                 {
-                    if (W32.GetForegroundWindow() == h && c.L >= 0 && c.T >= 0) g.CopyFromScreen(c.L, c.T, 0, 0, new GD.Size(l, ht));
+                    if (!seule && W32.GetForegroundWindow() == h && c.L >= 0 && c.T >= 0) g.CopyFromScreen(c.L, c.T, 0, 0, new GD.Size(l, ht));
                     else using (var e = new GD.Bitmap(r.R - r.L, r.B - r.T, GI.PixelFormat.Format32bppRgb)) { using (var ge = GD.Graphics.FromImage(e)) { var dc = ge.GetHdc(); bool ok = W32.PrintWindow(h, dc, 2); ge.ReleaseHdc(dc); if (!ok) return null; } g.DrawImageUnscaled(e, r.L - c.L, r.T - c.T); }
                 }
                 var pa = Pastilles.De(h); if (pa != null) using (pa.Image) if (l > pa.Large && W32.GetForegroundWindow() != h) using (var g = GD.Graphics.FromImage(b)) g.DrawImageUnscaled(pa.Image, l - pa.Large - pa.Bord, pa.Bord);
@@ -95,7 +95,7 @@ namespace GlowUp
     }
 
     // La fenetre transparente ou l'image se deforme. Le dessin est confie a la puce graphique : 440 facettes, une seule image.
-    class Lampe : Window
+    class Lampe : Vitre
     {
         const int N = 44, C = 10, Duree = 430; const double Large = 40; readonly MeshGeometry3D maille = new MeshGeometry3D(); readonly Rect de; readonly Point but; readonly bool retour; readonly Action debut, fin; DateTime t0 = DateTime.MinValue, guet = DateTime.MinValue; bool fini; int images; Border temoin; Color marque; int tx, ty;
         public static void Jouer(BitmapSource p, Rect ou, Point but, bool retour, Action debut, Action fin) { new Lampe(p, ou, but, retour, debut, fin).Show(); }
@@ -132,9 +132,14 @@ namespace GlowUp
         // t de 0 (fenetre en place) a 1 (avalee par le Dock) : le bas se resserre d'abord, puis tout glisse le long de la courbe.
         public static void Former(MeshGeometry3D m, Rect r, Point but, double t)
         {
-            double a = Doux(t / .5), b = Doux((t - .22) / .78); b = b * b * .35 + b * .65; double bas = Math.Max(r.Bottom, but.Y), fond = bas + (but.Y - bas) * a, h = r.Height; var p = new Point3DCollection((N + 1) * (C + 1));
+            if (Reglages.Texte("genieeffet", "genie") == "echelle") { Rapetisser(m, r, but, t); return; } double a = Doux(t / .5), b = Doux((t - .22) / .78); b = b * b * .35 + b * .65; double bas = Math.Max(r.Bottom, but.Y), fond = bas + (but.Y - bas) * a, h = r.Height; var p = new Point3DCollection((N + 1) * (C + 1));
             for (int i = 0; i <= N; i++) { double y = Math.Min(fond, r.Top + h * i / N + b * (fond - r.Top)), k = a * Doux((y - r.Top) / Math.Max(1, fond - r.Top)); double g = r.Left + (but.X - Large / 2 - r.Left) * k, d = r.Right + (but.X + Large / 2 - r.Right) * k; for (int j = 0; j <= C; j++) p.Add(new Point3D(g + (d - g) * j / C, -y, 0)); }
             m.Positions = p;
+        }
+        // « Effet echelle » : la fenetre rapetisse simplement jusqu'a sa place.
+        static void Rapetisser(MeshGeometry3D m, Rect r, Point but, double t)
+        {
+            double k = Doux(t), z = 1 - k * (1 - Large / Math.Max(Large, r.Width)), cx = r.Left + r.Width / 2 + (but.X - r.Left - r.Width / 2) * k, cy = r.Top + r.Height / 2 + (but.Y - r.Top - r.Height / 2) * k; var p = new Point3DCollection((N + 1) * (C + 1)); for (int i = 0; i <= N; i++) for (int j = 0; j <= C; j++) p.Add(new Point3D(cx + ((double)j / C - .5) * r.Width * z, -(cy + ((double)i / N - .5) * r.Height * z), 0)); m.Positions = p;
         }
         void Image(object o, EventArgs a)
         {

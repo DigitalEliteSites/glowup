@@ -67,7 +67,7 @@ namespace GlowUp
             Place = Loupe.Pixels + (long)l * h * 4; m = MemoryMappedFile.CreateNew(nom, Place); v = m.CreateViewAccessor(); Mem = v.SafeMemoryMappedViewHandle.DangerousGetHandle(); demande = new EventWaitHandle(false, EventResetMode.AutoReset, nom + "-d"); rendue = new EventWaitHandle(false, EventResetMode.AutoReset, nom + "-r");
             p = Process.Start(new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "--verre " + nom + " " + Process.GetCurrentProcess().Id) { UseShellExecute = false, CreateNoWindow = true });
         }
-        public bool Partie { get { return p.HasExited; } }
+        public bool Partie { get { return p.HasExited; } } public bool Sage { get { return p.HasExited && p.ExitCode == 0; } } // partie d'elle-meme, faute de travail : ce n'est pas une panne
         public bool Prete { get { if (!prete) { prete = rendue.WaitOne(0); if (!prete && age.ElapsedMilliseconds > 15000) throw new TimeoutException("la loupe ne demarre pas"); } return prete; } }
         public int Demander(int x, int y, int l, int h, IntPtr[] f)
         {

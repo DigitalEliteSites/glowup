@@ -26,7 +26,7 @@ namespace GlowUp
         public static bool BureauAffiche() { var d = OpenInputDesktop(0, false, 1); if (d == IntPtr.Zero) return false; CloseDesktop(d); return true; }
     }
 
-    class Accueil : Window
+    class Accueil : Vitre
     {
         // « bonjour » en francais, « hello » ailleurs.
         static readonly string Mot = !Tr.Francais ? "M 14,196 C 46,176 82,112 86,66 C 88,38 70,34 63,62 C 56,98 54,150 50,200 C 56,164 74,134 93,134 C 112,135 103,166 102,182 C 101,204 120,203 138,186 "
@@ -154,7 +154,7 @@ namespace GlowUp
 
         public static System.Collections.Generic.IEnumerable<Article> Menu()
         {
-            foreach (var x in Profil.Menu()) yield return x; yield return Article.Sep; yield return Article.Bascule(Tr._("Démarrer avant les autres apps"), "premier", Regler); yield return Article.Bascule(Tr._("Son de bienvenue"), "accueilson", null); yield return Article.Sep; yield return Article.De(Tr._("Revoir l’accueil"), delegate { Accueil.Lancer(false); });
+            foreach (var x in Profil.Menu()) yield return x; yield return Article.Sep; yield return Article.Bascule(Tr._("Démarrer avant les autres apps"), "premier", Regler); yield return Article.Bascule(Tr._("Son de bienvenue"), "accueilson", null); yield return Article.Bascule(Tr._("GlowUp dans le menu Démarrer") + "\tCtrl Alt G", "menudemarrer", Lien.Regler); yield return Article.Sep; yield return Article.De(Tr._("Revoir l’accueil"), delegate { Accueil.Lancer(false); });
         }
     }
 }

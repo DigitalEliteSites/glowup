@@ -38,17 +38,19 @@ namespace GlowUp
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
         [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
 
-        class Vitre { public Scene S; public double X, Y, L, H, Voile, Teinte, Vise, Place; public EffetVerre E; public Window Fenetre; public volatile bool Vue; public WriteableBitmap Image; public int Li, Hi, Hf, Ls; public byte[] Px; public bool Neuve, Glisse; }
+        class Vitre { public Scene S; public double X, Y, L, H, Voile, Teinte, Vise, Place; public EffetVerre E; public Window Fenetre; public volatile bool Vue; public double Dec; public volatile int DecA; public WriteableBitmap Image; public int Li, Hi, Hf, Ls; public byte[] Px; public bool Neuve, Glisse, Mobile; public Action<Point4D> Libre; }
         // Px : le morceau d'ecran de la plaque, et dessous le meme en flou et reduit. A chaque plaque juste ce qu'il lui faut, a l'echelle 1 : avec une grande image commune,
         // WPF la redimensionnait par le processeur pour chaque plaque. Toutes celles d'une meme zone viennent de la meme capture.
         class Scene { public Zone Z; public volatile Vitre[] Vitres = new Vitre[0]; public Dispatcher Ui; public IntPtr H; public int X0, Y0, Ox, Oy, Dx, Dy, Calme, Refus, Ne = Environment.TickCount; public byte[] Brut, Suite; public bool Force; public volatile bool EnRoute; }
 
         static readonly ConditionalWeakTable<BitmapSource, Vitre> table = new ConditionalWeakTable<BitmapSource, Vitre>(); static readonly List<Scene> scenes = new List<Scene>(); static readonly object cle = new object(); static readonly uint moi = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
-        static Dispatcher fil; static DispatcherTimer tic; static volatile bool mort; static Aide aide; static int repos, pannes, panneA; static Scene derniere;
+        static Dispatcher fil; static DispatcherTimer tic; static volatile bool mort; static int mortA, peine = 120000; static Aide aide; static int repos, pannes, panneA; static Scene derniere;
         public static uint Numero; public static double Attente; public static int Images, Relevees; public static string Etat { get { return (mort ? "arrete" : "en marche") + ", pannes " + pannes + ", loupe " + (aide == null ? "fermee" : aide.Partie ? "partie" : "ouverte") + ", scenes " + scenes.Count; } } // pour les mesures
 
         // Ecran agrandi par Windows, ou carte graphique trop ancienne : le verre reste une photo prise a l'ouverture (Lentille.cs).
-        static bool? carte; public static bool Possible { get { if (carte == null) { carte = RenderCapability.Tier >> 16 >= 2 && RenderCapability.IsPixelShaderVersionSupported(3, 0); PixelShader.InvalidPixelShaderEncountered += delegate { mort = true; }; } return carte == true && !mort && Application.Current != null && Reglages.Lire("verrevif") && W32.Echelle <= 1.001; } }
+        // Arrete par des pannes a repetition : on retente deux minutes plus tard, puis quatre, puis huit… une heure au plus.
+        static bool Mort { get { if (mort && unchecked(Environment.TickCount - mortA) > peine) { peine = Math.Min(3600000, peine * 2); pannes = 0; mort = false; } return mort; } }
+        static bool? carte; public static bool Possible { get { if (carte == null) { carte = RenderCapability.Tier >> 16 >= 2 && RenderCapability.IsPixelShaderVersionSupported(3, 0); PixelShader.InvalidPixelShaderEncountered += delegate { carte = false; }; } return carte == true && !Mort && Application.Current != null && Reglages.Lire("verrevif") && W32.Echelle <= 1.001; } }
 
         // --- cote fenetre ---
         public static BitmapSource Preparer(Zone z, double x, double y, double l, double h, double r, double voile, double ombre)
@@ -61,9 +63,40 @@ namespace GlowUp
             var v = new Vitre { S = s, X = x, Y = y, L = l, H = h, Voile = voile, Vue = true }; v.Teinte = v.Vise = Lentille.Teinter(z, x, y, l, h, voile); int L = (int)Math.Ceiling(l) + 2 * M, H = (int)Math.Ceiling(h) + 2 * M; var e = v.E = new EffetVerre(); v.Li = L; v.Hi = H; v.Ls = L * 4; v.Hf = H / 2 + 3; v.Px = new byte[v.Ls * (H + v.Hf)]; Point4D lieu; Remplir(v, z.Net ?? z.Px, true, out lieu); v.Image = new WriteableBitmap(L, H + v.Hf, 96, 96, PixelFormats.Bgr32, null);
             e.SetValue(EffetVerre.ImageProperty, Effect.ImplicitInput); e.SetValue(EffetVerre.LieuProperty, lieu); Verser(v); e.SetValue(EffetVerre.TailleProperty, new Point4D(L, H, l, h)); e.SetValue(EffetVerre.FormeProperty, new Point4D(Math.Min(r, Math.Min(l, h) / 2), Lentille.Biseau(l, h), ombre, M)); Regler(v); e.SetValue(EffetVerre.TeinteProperty, v.Teinte); table.Add(v.Image, v); return v.Image;
         }
+        // Une surface dont la forme est dessinee ailleurs (Goutte.cs) : on ne lui donne que l'image de ce qu'il y a derriere. « lieu » recoit le decalage du flou, sa reduction et la hauteur totale.
+        public static object Etendre(Zone z, double x, double y, int l, int h, Action<Point4D> lieu, Image i)
+        {
+            const int M = Verre.Marge; var s = new Scene { Z = z, X0 = z.X, Y0 = z.Y, Ui = Dispatcher.CurrentDispatcher }; z.Scene = s; var v = new Vitre { S = s, X = x + M, Y = y + M, L = l - 2 * M, H = h - 2 * M, Vue = true, Li = l, Hi = h, Ls = l * 4, Hf = h / 2 + 3, Libre = lieu }; v.Px = new byte[v.Ls * (h + v.Hf)]; Point4D p; Remplir(v, z.Net ?? z.Px, true, out p); v.Image = new WriteableBitmap(l, h + v.Hf, 96, 96, PixelFormats.Bgr32, null); Verser(v); i.Source = v.Image; i.Width = l; i.Height = h + v.Hf; lieu(p); return v;
+        }
+        // La meme chose, dans la scene des plaques deja ouvertes : une seule capture pour tout le monde.
+        public static object Rejoindre(Zone z, double x, double y, int l, int h, Action<Point4D> lieu, Image i)
+        {
+            const int M = Verre.Marge; lock (z)
+            {
+                var s = z.Scene as Scene; if (s == null) z.Scene = s = new Scene { Z = z, X0 = z.X, Y0 = z.Y, Ui = Dispatcher.CurrentDispatcher }; var v = new Vitre { S = s, X = x + M, Y = y + M, L = l - 2 * M, H = h - 2 * M, Vue = true, Li = l, Hi = h, Ls = l * 4, Hf = h / 2 + 3, Libre = lieu }; v.Px = new byte[v.Ls * (h + v.Hf)]; Point4D p; Remplir(v, z.Net ?? z.Px, true, out p); v.Image = new WriteableBitmap(l, h + v.Hf, 96, 96, PixelFormats.Bgr32, null); Verser(v); i.Source = v.Image; i.Width = l; i.Height = h + v.Hf; lieu(p); return v;
+            }
+        }
+        public static void Vivre(object o, IntPtr h) { Suivre((Vitre)o, h); }
+        // Une surface qui se promene dans sa fenetre : elle montre aussitot ce qu'il y a sous sa nouvelle place, puis le fil du verre recentre sa capture sur elle.
+        public static void Bouger(object o, double x, double y)
+        {
+            var v = (Vitre)o; x += Verre.Marge; y += Verre.Marge; v.Mobile = true; if (v.X == x && v.Y == y) return; v.X = x; v.Y = y; var z = v.S.Z; Point4D p; lock (z) { Remplir(v, z.Net ?? z.Px, true, out p); Verser(v); } v.Libre(p); if (v.S.Calme > 3 && v.S.H != IntPtr.Zero && fil != null) Faire(delegate { v.S.Calme = 0; Presser(); });
+        }
+        // La meme, plus grande ou plus petite. En attendant la capture suivante, ce qui depasse de l'ancienne repete son bord.
+        public static object Retailler(object o, double x, double y, int l, int h, Image i)
+        {
+            var v = (Vitre)o; var z = v.S.Z; bool vif = v.S.H != IntPtr.Zero; Zone n = z; if (vif) lock (z) { n = new Zone { X = (int)Math.Round(x), Y = (int)Math.Round(y), L = l, H = h, Px = new byte[l * h * 4], Vive = true }; Decouper(z.Net ?? z.Px, z.L, z.H, n.X - z.X, n.Y - z.Y, n.Px, l, 0, h); }
+            if (vif) Verre.Flouter(n, z.Flou); var r = (Vitre)Etendre(n, x, y, l, h, v.Libre, i); r.Mobile = true; if (vif) { r.S.Ne = Environment.TickCount - 1000; Suivre(r, v.S.H); } v.Vue = false; Lacher(v); return r;
+        }
+        public static void Quitter(object o) { ((Vitre)o).Vue = false; Lacher((Vitre)o); }
         static void Regler(Vitre v) { v.E.SetValue(EffetVerre.ReglageProperty, new Point4D(Lentille.Vivacite, Lentille.Seuil(v.Voile) / 255, v.Place, 0)); }
         // Une plaque qui change de largeur sans changer d'image (le Dock sous la souris).
         public static void Tailler(Image i, double place, double l) { Vitre v; if (!table.TryGetValue((BitmapSource)i.Source, out v)) return; v.Place = place; v.E.SetValue(EffetVerre.TailleProperty, new Point4D(v.Li, v.Hi, l, v.H)); Regler(v); }
+        // Une plaque qui se deplace dans sa fenetre (le Dock qui monte ou descend) : le verre montre ce qu'il traverse, il ne l'emporte pas avec lui.
+        public static void Glisser(Image i, double dy)
+        {
+            Vitre v; if (!table.TryGetValue((BitmapSource)i.Source, out v) || Math.Round(v.Dec) == Math.Round(dy)) return; v.Dec = dy; v.DecA = Environment.TickCount | 1; var z = v.S.Z; Point4D lieu; lock (z) { Remplir(v, z.Net ?? z.Px, true, out lieu); Verser(v); } v.E.SetValue(EffetVerre.LieuProperty, lieu);
+        }
         // Le verre s'eclaire de l'interieur, a partir du doigt. Renvoie faux si la plaque n'est pas dessinee par la carte graphique.
         public static bool Toucher(Image i, Point p, double force, bool lache)
         {
@@ -74,7 +107,7 @@ namespace GlowUp
         // Decoupe le morceau d'image de la plaque. Renvoie vrai s'il a change depuis la derniere fois.
         static bool Remplir(Vitre v, byte[] net, bool tout, out Point4D lieu)
         {
-            var s = v.S; var z = s.Z; int k = z.S, x = (int)Math.Round(v.X + s.Dx) - z.X - Verre.Marge, y = (int)Math.Round(v.Y + s.Dy) - z.Y - Verre.Marge, xf = (int)Math.Floor((double)x / k), yf = (int)Math.Floor((double)y / k); lieu = new Point4D(x - xf * k, y - yf * k, k, v.Hi + v.Hf);
+            var s = v.S; var z = s.Z; int k = z.S, x = (int)Math.Round(v.X + s.Dx) - z.X - Verre.Marge, y = (int)Math.Round(v.Y + v.Dec + s.Dy) - z.Y - Verre.Marge, xf = (int)Math.Floor((double)x / k), yf = (int)Math.Floor((double)y / k); lieu = new Point4D(x - xf * k, y - yf * k, k, v.Hi + v.Hf);
             if (!tout && x >= 0 && y >= 0 && x + v.Li <= z.L && y + v.Hi <= z.H && !Visible(net, (y * z.L + x) * 4, z.L * 4, v.Px, 0, v.Ls, v.Ls, v.Hi)) return false;
             bool a = Decouper(net, z.L, z.H, x, y, v.Px, v.Li, 0, v.Hi), b = Decouper(z.Px, z.Lp, z.Hp, xf, yf, v.Px, v.Li, v.Hi, v.Hf); return a | b;
         }
@@ -134,10 +167,10 @@ namespace GlowUp
         }
         static int Tour(Scene s)
         {
-            var l = s.Vitres.Where(v => v.Vue).ToArray(); if (l.Length == 0) return 100; int age = unchecked(Environment.TickCount - s.Ne); if (age < 440) return 440 - age; if (s.EnRoute) return 6; // l'ouverture d'abord, elle a besoin de toute la machine
+            var l = s.Vitres.Where(v => v.Vue).ToArray(); if (l.Length == 0) return 100; int age = unchecked(Environment.TickCount - s.Ne); if (age < 440) return 440 - age; if (s.EnRoute) return 6; if (l.Any(v => v.DecA != 0 && unchecked(Environment.TickCount - v.DecA) < 90)) return 30; // l'ouverture et la glissade d'abord, elles ont besoin de toute la machine
             if (aide == null) { aide = new Aide((int)SystemParameters.PrimaryScreenWidth, (int)SystemParameters.PrimaryScreenHeight); derniere = null; }
             var ch = System.Diagnostics.Stopwatch.StartNew(); double attendu = Attente; bool change = Relever(s), bouge = false; if (change) s.Calme = 0; else s.Calme++;
-            Point4D[] lieux = null; if (change) { lieux = new Point4D[l.Length]; for (int i = 0; i < l.Length; i++) { var v = l[i]; v.Neuve = Remplir(v, s.Brut, s.Force, out lieux[i]) || s.Force; if (v.Neuve) v.Vise = Lentille.Teinter(s.Z, v.X + s.Dx, v.Y + s.Dy, v.L, v.H, v.Voile); } s.Force = false; }
+            Point4D[] lieux = null; if (change) lock (s.Z) { lieux = new Point4D[l.Length]; for (int i = 0; i < l.Length; i++) { var v = l[i]; v.Neuve = Remplir(v, s.Brut, s.Force, out lieux[i]) || s.Force; if (v.Neuve && v.Libre == null) v.Vise = Lentille.Teinter(s.Z, v.X + s.Dx, v.Y + s.Dy, v.L, v.H, v.Voile); } s.Force = false; }
             // La teinte glisse vers sa nouvelle valeur au rythme des images : une animation de WPF par plaque redessinerait tout soixante fois par seconde.
             foreach (var v in l) { double e = v.Vise - v.Teinte; bool g = Math.Abs(e) > .004; if (g) v.Teinte = Math.Abs(e) < .02 ? v.Vise : v.Teinte + e * .3; if (!change) v.Neuve = false; v.Glisse = g; bouge |= g || v.Neuve; }
             if (bouge) { s.EnRoute = true; Images++; s.Ui.BeginInvoke(DispatcherPriority.Render, new Action(delegate { try { Peindre(l, lieux); } finally { s.EnRoute = false; } })); }
@@ -146,17 +179,18 @@ namespace GlowUp
         }
         static void Peindre(Vitre[] l, Point4D[] lieux)
         {
-            for (int i = 0; i < l.Length; i++) { var v = l[i]; if (v.Neuve) { Verser(v); v.E.SetValue(EffetVerre.LieuProperty, lieux[i]); Regler(v); } if (v.Glisse) v.E.SetValue(EffetVerre.TeinteProperty, v.Teinte); }
+            for (int i = 0; i < l.Length; i++) { var v = l[i]; if (v.Libre != null) { if (v.Neuve && v.Vue) { if (v.Mobile) { var z = v.S.Z; lock (z) Remplir(v, z.Net ?? z.Px, true, out lieux[i]); } Verser(v); v.Libre(lieux[i]); } continue; } if (v.Neuve) { Verser(v); v.E.SetValue(EffetVerre.LieuProperty, lieux[i]); Regler(v); } if (v.Glisse) v.E.SetValue(EffetVerre.TeinteProperty, v.Teinte); }
         }
 
         // L'image de l'ecran sans notre fenetre ni celles de GlowUp posees au-dessus : voir Loupe.cs. Renvoie vrai si elle a change.
         static bool Relever(Scene s)
         {
-            if (aide.Partie) { Panne("la loupe s'est arretee"); return false; } if (!aide.Prete) return false; var z = s.Z; W32.RECT r; if (!W32.GetWindowRect(s.H, out r)) return false;
+            if (aide.Partie) { if (aide.Sage) Eteindre(); else Panne("la loupe s'est arretee"); return false; } if (!aide.Prete) return false; var z = s.Z; W32.RECT r; if (!W32.GetWindowRect(s.H, out r)) return false;
+            if (s.Vitres.Length == 1 && s.Vitres[0].Mobile) { var m = s.Vitres[0]; s.X0 = (int)Math.Round(m.X) - Verre.Marge; s.Y0 = (int)Math.Round(m.Y) - Verre.Marge; }
             int le = (int)SystemParameters.PrimaryScreenWidth, he = (int)SystemParameters.PrimaryScreenHeight, x0 = s.X0 + r.L - s.Ox, y0 = s.Y0 + r.T - s.Oy, x = Math.Max(0, Math.Min(le - z.L, x0)), y = Math.Max(0, Math.Min(he - z.H, y0)); if (z.L > le || z.H > he) return false;
             var d = new List<IntPtr> { s.H }; var w = s.H; for (int i = 0; i < 600 && (w = W32.GetWindow(w, 3)) != IntPtr.Zero; i++) { uint p; W32.GetWindowThreadProcessId(w, out p); if (p == moi && IsWindowVisible(w)) d.Add(w); }
             if (Loupe.Pixels + (long)z.L * z.H * 4 > aide.Place) { Eteindre(); return false; } // l'ecran a change de taille : une autre loupe, a la bonne mesure
-            int rep; var ch = System.Diagnostics.Stopwatch.StartNew(); try { rep = aide.Demander(x, y, z.L, z.H, d.ToArray()); } catch (TimeoutException e) { Panne(e.Message); return false; } Attente += ch.Elapsed.TotalMilliseconds; Relevees++; if (rep == Loupe.Refusee) { s.Refus++; return false; } s.Refus = 0; // ecran verrouille, bureau securise : on garde la derniere image et on redemande de loin en loin
+            int rep; var ch = System.Diagnostics.Stopwatch.StartNew(); try { rep = aide.Demander(x, y, z.L, z.H, d.ToArray()); } catch (TimeoutException e) { if (aide.Sage) Eteindre(); else Panne(e.Message); return false; } Attente += ch.Elapsed.TotalMilliseconds; Relevees++; if (rep == Loupe.Refusee) { s.Refus++; return false; } s.Refus = 0; // ecran verrouille, bureau securise : on garde la derniere image et on redemande de loin en loin
             if (rep == Loupe.Pareille && derniere == s && s.Brut != null && z.X == x && z.Y == y) return false; int n = z.L * z.H * 4; derniere = s; bool place = z.X == x && z.Y == y; if (s.Suite == null) s.Suite = new byte[n]; Marshal.Copy(aide.Mem + Loupe.Pixels, s.Suite, 0, n); if (place && s.Brut != null && !Visible(s.Brut, 0, z.L * 4, s.Suite, 0, z.L * 4, z.L * 4, z.H)) return false; var t = s.Brut; s.Brut = s.Suite; s.Suite = t; lock (z) { z.X = x; z.Y = y; s.Dx = x0 - s.X0; s.Dy = y0 - s.Y0; z.S = 1; z.Px = s.Brut; Verre.Flouter(z, z.Flou); return true; }
         }
         // Un fond d'ecran qui ondule change de presque rien d'une image a l'autre : tant que l'ecart avec l'image montree ne se voit pas, on n'y touche pas.
@@ -167,6 +201,6 @@ namespace GlowUp
         static void Eteindre() { repos = 0; derniere = null; if (aide != null) { aide.Dispose(); aide = null; } }
         // La loupe est tombee : on en relance une, deux fois au plus par demi-heure. Ensuite le verre garde sa derniere image.
         static void Panne(string quoi) { Eteindre(); int t = Environment.TickCount; if (pannes > 0 && unchecked(t - panneA) > 1800000) pannes = 0; panneA = t; if (++pannes > 2) throw new InvalidOperationException(quoi); }
-        static void Mourir(Exception e) { if (mort) return; mort = true; Journal.Noter("verre", e); scenes.Clear(); try { Eteindre(); } catch (Exception) { } }
+        static void Mourir(Exception e) { if (mort) return; mortA = Environment.TickCount; mort = true; Journal.Noter("verre", e); scenes.Clear(); try { Eteindre(); } catch (Exception) { } }
     }
 }

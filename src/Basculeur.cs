@@ -22,8 +22,8 @@ namespace GlowUp
 
     static class Basculeur
     {
-        static Thread fil; static Dispatcher boucle, ui; static IntPtr crochet; static readonly W32.CrochetProc rappel = Touche; static volatile bool actif, tab, photo;
-        public static void Regler(Dispatcher d) { ui = d; tab = Reglages.Lire("alttab"); photo = Photographe.Voulu; if (tab || photo) Demarrer(); else Arreter(); }
+        static Thread fil; static Dispatcher boucle, ui; static IntPtr crochet; static readonly W32.CrochetProc rappel = Touche; static volatile bool actif, tab, photo, voix;
+        public static void Regler(Dispatcher d) { ui = d; tab = Reglages.Lire("alttab"); photo = Photographe.Voulu; voix = IA.Prete; if (tab || photo || voix) Demarrer(); else Arreter(); }
         static void Demarrer()
         {
             if (fil != null) return; var pret = new ManualResetEvent(false);
@@ -46,6 +46,7 @@ namespace GlowUp
             if (n >= 0)
             {
                 int m = w.ToInt32(), k = Marshal.ReadInt32(l); bool bas = m == 0x100 || m == 0x104;
+                if (voix && !actif) Doubler(k, bas, l);
                 if (!actif)
                 {
                     if (k == 0x2C && photo && (Marshal.ReadInt32(l, 8) & 0x20) == 0 && !Bas(0x5B) && !Bas(0x5C)) { if (bas) ui.BeginInvoke(new Action(Photographe.Lancer)); return new IntPtr(1); } // Impr ecran ; avec Alt ou Windows, c'est toujours celle de Windows
@@ -59,12 +60,19 @@ namespace GlowUp
             }
             return W32.CallNextHookEx(crochet, n, w, l);
         }
+        // Deux petits coups sur Ctrl, sans rien toucher d'autre entre les deux : ton IA (IA.cs), si tu en branches une. Alt Gr passe par un faux Ctrl, qu'on ecarte.
+        static int pas, quand, toucheVue;
+        static void Doubler(int k, bool bas, IntPtr l)
+        {
+            int t = Marshal.ReadInt32(l, 12); bool ctrl = (k == 0xA2 || k == 0xA3 || k == 0x11) && Marshal.ReadInt32(l, 4) != 0x21D; if (!ctrl) { if (k != 0xE8) pas = 0; return; } if (bas && (pas == 1 || pas == 3)) { return; } // elle se repete tant qu'on la tient
+            if (bas) { pas = pas == 2 && k == toucheVue && t - quand < 320 ? 3 : 1; toucheVue = k; quand = t; } else if (pas == 1) { pas = t - quand < 260 ? 2 : 0; quand = t; } else if (pas == 3) { bool oui = t - quand < 260 && !Bas(1) && !Bas(2) && !Bas(0x10) && !Bas(0x12); pas = 0; if (oui) ui.BeginInvoke(new Action(IA.Appeler)); }
+        }
         // Une touche sans nom est tapee pendant qu'Alt est enfonce : l'appli en cours n'ouvre pas son menu quand Alt remonte, et Windows accepte le changement de fenetre.
         public static void Couvrir() { W32.keybd_event(0xE8, 0, 0, UIntPtr.Zero); W32.keybd_event(0xE8, 0, 2, UIntPtr.Zero); }
         public static bool AltBas { get { return Bas(0x12); } }
     }
 
-    class PanneauBascule : Window
+    class PanneauBascule : Vitre
     {
         const int M = Verre.Marge; static List<Groupe> groupes; static int sel; static int[] vue; static PanneauBascule moi; static DispatcherTimer attente, garde; static bool fini = true;
 

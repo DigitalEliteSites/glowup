@@ -13,7 +13,7 @@ namespace GlowUp
     {
         public const string Haut = "#37373B", Bas = "#161618";
         // « Nuit » : Windows est en mode sombre. Lu une fois, puis a chaque changement signale par le registre (Guet).
-        static bool? nuit; public static bool Nuit { get { if (nuit == null) nuit = Materiel.Sombre; return nuit.Value; } }
+        static bool? nuit; public static void Essai(bool n) { nuit = n; } public static bool Nuit { get { if (nuit == null) nuit = Materiel.Sombre; return nuit.Value; } }
         public static void Observer() { bool n = Materiel.Sombre; if (n == Nuit) return; nuit = n; if (Relire()) Applis.Vetir(); if (LeDock.Moi != null) LeDock.Moi.Rafraichir(); }
 
         static string actuel; public static volatile int Version = 1; public static string Choix { get { return Reglages.Texte("icones", "auto"); } }

@@ -13,6 +13,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
@@ -30,15 +31,42 @@ namespace GlowUp
 {
     static class Reglages
     {
-        static readonly string F = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reglages.txt"); static List<string> l;
+        static readonly string F = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reglages.txt"), Double = F + ".avant"; static List<string> l; static readonly Dictionary<string, string> cles = new Dictionary<string, string>(StringComparer.Ordinal);
         // Gardes en memoire : le Dock les consulte a chaque image. GlowUp est seul a ecrire ce fichier.
-        static List<string> Lignes { get { lock (F) { if (l == null) try { l = File.Exists(F) ? File.ReadAllLines(F).ToList() : new List<string>(); } catch (IOException) { return new List<string>(); } return l; } } }
+        static List<string> Lignes { get { lock (F) { if (l == null) { if (rate != 0 && unchecked(Environment.TickCount - rate) < 1500) return new List<string>(); var n = Charger(); if (n == null) { rate = Environment.TickCount | 1; return new List<string>(); } Prendre(n); } return l; } } } static int rate, ecrit; static Timer bientot;
+        static void Prendre(List<string> n) { l = n; cles.Clear(); foreach (var x in n) { int i = x.IndexOf('='); if (i > 0 && !cles.ContainsKey(x.Substring(0, i))) cles[x.Substring(0, i)] = x.Substring(i + 1); } }
+        // Un antivirus peut tenir le fichier un instant : on insiste. Abime par une coupure de courant, il laisse la place a la copie d'avant. Null : illisible, et alors on n'ecrit surtout pas par-dessus.
+        static List<string> Charger()
+        {
+            for (int i = 0; ; i++) try { var n = File.Exists(F) ? File.ReadAllLines(F).ToList() : null; if (Sain(n) || !File.Exists(Double)) return n != null && n.Any(x => x.IndexOf('\0') >= 0) ? new List<string>() : n ?? new List<string>(); var d = File.ReadAllLines(Double).ToList(); return Sain(d) ? d : new List<string>(); }
+                catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; if (i == 8) return null; Thread.Sleep(30); }
+        }
+        static bool Sain(List<string> n) { return n != null && n.Any(x => x.IndexOf('=') > 0) && !n.Any(x => x.IndexOf('\0') >= 0); }
+        // Ecrit a cote, puis echange d'un coup : une coupure au mauvais moment ne laisse jamais un fichier a moitie ecrit.
+        static void Garder()
+        {
+            if (bientot != null) return; if (ecrit == 0 || unchecked(Environment.TickCount - ecrit) >= 400) { Poser(); return; } // un curseur qu'on fait glisser : une ecriture de temps en temps, pas cent
+            bientot = new Timer(delegate { Finir(); }, null, 400, Timeout.Infinite); if (!veille) { veille = true; AppDomain.CurrentDomain.ProcessExit += delegate { Finir(); }; }
+        }
+        static bool veille; public static void Finir() { lock (F) { if (bientot == null) return; bientot.Dispose(); bientot = null; Poser(); } }
+        static void Poser()
+        {
+            ecrit = Environment.TickCount | 1; string neuf = F + ".neuf"; for (int i = 0; ; i++) try { File.WriteAllLines(neuf, l); if (File.Exists(F)) File.Replace(neuf, F, Double, true); else File.Move(neuf, F); return; }
+                catch (Exception e) { if (!(e is IOException || e is UnauthorizedAccessException)) throw; if (i < 4) { Thread.Sleep(20); continue; } try { File.WriteAllLines(F, l); } catch (Exception x) { Journal.Noter("reglages", x.Message); } return; }
+        }
         public static bool Lire(string k) { return Texte(k, "1") != "0"; }
         public static bool Lire(string k, bool defaut) { return Texte(k, defaut ? "1" : "0") != "0"; }
         public static void Ecrire(string k, bool v) { Ecrire(k, v ? "1" : "0"); }
-        public static string Texte(string k, string defaut) { lock (F) foreach (var x in Lignes) if (x.StartsWith(k + "=")) return x.Substring(k.Length + 1); return defaut; }
-        public static void Provisoire(string k, string v) { lock (F) { var n = Lignes.Where(x => !x.StartsWith(k + "=")).ToList(); n.Add(k + "=" + v); l = n; } } // sans toucher au fichier (apercus)
-        public static void Ecrire(string k, string v) { lock (F) { var n = Lignes.Where(x => !x.StartsWith(k + "=")).ToList(); n.Add(k + "=" + v); l = n; File.WriteAllLines(F, n); } }
+        public static string Texte(string k, string defaut) { string v; lock (F) { if (l == null) { var n = Lignes; } return cles.TryGetValue(k, out v) ? v : defaut; } }
+        public static void Provisoire(string k, string v) { lock (F) { var n = Sans(k); n.Add(k + "=" + v); Prendre(n); } } static List<string> Sans(string k) { string d = k + "="; return Lignes.Where(x => !x.StartsWith(d, StringComparison.Ordinal)).ToList(); } // sans toucher au fichier (apercus)
+        public static void Ecrire(string k, string v) { lock (F) { var n = Sans(k); if (l == null) { Journal.Noter("reglages", "illisibles"); return; } n.Add(k + "=" + v); Prendre(n); if (!essai) Garder(); } } static readonly bool essai = Environment.GetEnvironmentVariable("GLOWUP_MUET") != null; // un essai ne touche pas aux vrais reglages
+    }
+
+    // Toutes les fenetres de GlowUp. Des qu'un outil de Windows ecoute, WPF decrit chaque bouton pour les lecteurs d'ecran et retient l'ouverture d'un panneau : on ne le fait que si un lecteur d'ecran sert vraiment.
+    class Vitre : Window
+    {
+        class Description : WindowAutomationPeer { public Description(Window w) : base(w) { } protected override List<AutomationPeer> GetChildrenCore() { return W32.LecteurEcran ? base.GetChildrenCore() : null; } }
+        protected override AutomationPeer OnCreateAutomationPeer() { return new Description(this); }
     }
 
     static class Ui
@@ -102,7 +130,7 @@ namespace GlowUp
     }
 
     // ---------- Catalogue des applis ----------
-    class Appli { public string Nom, Cle, Id, Chemin; public volatile ImageSource Icone; public int Habit; }
+    class Appli { public bool Double; /* meme nom et meme programme qu'une autre : montree une seule fois */ public string Nom, Cle, Id, Chemin; public volatile ImageSource Icone; public int Habit; }
 
     static class Applis
     {
@@ -117,10 +145,11 @@ namespace GlowUp
         public static Action Changement;
         static DateTime lu = DateTime.MinValue; static int enCours;
 
+        public static string Sain(string s) { return s.Any(char.IsSurrogate) ? Regex.Replace(s, @"[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]", " ") : s; } // une moitie d'emoji ferait echouer la suite
         public static string Norm(string s)
         {
             var b = new StringBuilder();
-            foreach (char c in s.Normalize(NormalizationForm.FormD)) if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) b.Append(char.ToLowerInvariant(c));
+            foreach (char c in Sain(s).Normalize(NormalizationForm.FormD)) if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) b.Append(char.ToLowerInvariant(c));
             return b.ToString().Trim();
         }
 
@@ -145,8 +174,10 @@ namespace GlowUp
                 if (!avant.TryGetValue(id, out a)) { a = new Appli { Nom = n, Cle = k, Id = id }; try { a.Chemin = i.ExtendedProperty("System.Link.TargetParsingPath") as string; } catch (Exception e) { Debug.WriteLine(e); } } l.Add(a);
             }
             l.Sort((x, y) => string.Compare(x.Nom, y.Nom, StringComparison.CurrentCultureIgnoreCase));
-            Liste = l; Prevenir(d); Garnir(l, d); lu = DateTime.Now; Retenir(l); var ancien = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones", "tuiles"); try { if (Directory.Exists(ancien)) Directory.Delete(ancien, true); } catch (IOException e) { Debug.WriteLine(e); } // cache des versions d'avant
+            Jumelles(l); Liste = l; Prevenir(d); Garnir(l, d); lu = DateTime.Now; Retenir(l); var ancien = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones", "tuiles"); try { if (Directory.Exists(ancien)) Directory.Delete(ancien, true); } catch (IOException e) { Debug.WriteLine(e); } // cache des versions d'avant
         }
+        // Un programme qui s'est mis a jour laisse parfois deux raccourcis identiques. Les lanceurs de sites (chrome_proxy) partagent leur programme sans etre les memes.
+        static void Jumelles(List<Appli> l) { var vus = new HashSet<string>(StringComparer.OrdinalIgnoreCase); foreach (var a in l) a.Double = !string.IsNullOrEmpty(a.Chemin) && !a.Chemin.EndsWith("_proxy.exe", StringComparison.OrdinalIgnoreCase) && !vus.Add(a.Nom + "|" + a.Chemin); }
         static void Garnir(List<Appli> l, Dispatcher d)
         {
             int c = 0; foreach (var a in l) if (a.Icone == null || a.Habit != Habits.Version) { a.Habit = Habits.Version; a.Icone = IconeCache(a.Id, true) ?? a.Icone; if (++c % 28 == 0) Prevenir(d); } Prevenir(d);
@@ -157,10 +188,11 @@ namespace GlowUp
         {
             try { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Memoire)); File.WriteAllLines(Memoire, l.Where(a => (a.Id + a.Nom).IndexOf('\t') < 0).Select(a => a.Id + "\t" + a.Nom + "\t" + a.Chemin)); } catch (IOException e) { Debug.WriteLine(e); } catch (UnauthorizedAccessException e) { Debug.WriteLine(e); }
         }
+        public static void Rappeler() { if (File.Exists(Memoire)) Liste = File.ReadAllLines(Memoire).Select(x => x.Split('\t')).Where(x => x.Length == 3 && x[0].Length > 0 && x[1].Length > 0).Select(x => new Appli { Id = x[0], Nom = x[1], Cle = Norm(x[1]) }).ToList(); } // essais : les noms seulement
         public static bool Commencer(Dispatcher d)
         {
             List<Appli> l; try { if (!File.Exists(Memoire)) return false; l = File.ReadAllLines(Memoire).Select(x => x.Split('\t')).Where(x => x.Length == 3 && x[0].Length > 0 && x[1].Length > 0).Select(x => new Appli { Id = x[0], Nom = x[1], Cle = Norm(x[1]), Chemin = x[2].Length > 0 ? x[2] : null }).ToList(); } catch (IOException) { return false; }
-            if (l.Count == 0 || Interlocked.Exchange(ref enCours, 1) == 1) return false; Liste = l; var t = new Thread(delegate() { try { Garnir(l, d); } catch (Exception e) { Debug.WriteLine(e); } finally { enCours = 0; } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }; t.SetApartmentState(ApartmentState.STA); t.Start(); return true;
+            if (l.Count == 0 || Interlocked.Exchange(ref enCours, 1) == 1) return false; Jumelles(l); Liste = l; var t = new Thread(delegate() { try { Garnir(l, d); } catch (Exception e) { Debug.WriteLine(e); } finally { enCours = 0; } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }; t.SetApartmentState(ApartmentState.STA); t.Start(); return true;
         }
         static void Prevenir(Dispatcher d) { if (d != null) d.BeginInvoke(new Action(delegate { if (Changement != null) Changement(); })); }
 
@@ -205,16 +237,24 @@ namespace GlowUp
         }
 
         // Icones gardees dans « icones\clair » et « icones\sombre » (30 jours) : la lecture lente n'a lieu qu'une fois, pas a chaque demarrage.
+        static string Gardee(string id) { using (var h = System.Security.Cryptography.SHA1.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(id))).Replace("-", "") + ".png"; }
+        static BitmapSource Ouvrir(string f) { BitmapSource b; using (var s = new MemoryStream(File.ReadAllBytes(f))) b = new PngBitmapDecoder(s, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0]; b.Freeze(); return b; }
+        // L'icone dans ses vraies couleurs, meme quand le style choisi est transparent : sur une page blanche, elle ne se verrait pas.
+        static readonly Dictionary<string, ImageSource> nettes = new Dictionary<string, ImageSource>();
+        public static ImageSource Nette(Appli a)
+        {
+            if (Habits.Clair || a.Id == null) return a.Icone; ImageSource i; if (nettes.TryGetValue(a.Id, out i)) return i; i = Tuile.Maison(a.Id); try { string f = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones", "clair", Gardee(a.Id)); if (i == null && File.Exists(f)) i = Ouvrir(f); } catch (Exception e) { Journal.Noter("icone", e.Message); } return nettes[a.Id] = i ?? a.Icone;
+        }
         public static BitmapSource IconeCache(string id) { return IconeCache(id, true); }
         public static BitmapSource IconeCache(string id, bool creer)
         {
-            BitmapSource i = Tuile.Maison(id); if (i != null) return i; string nom; using (var h = System.Security.Cryptography.SHA1.Create()) nom = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(id))).Replace("-", "") + ".png"; bool clair = Habits.Clair;
+            BitmapSource i = Tuile.Maison(id); if (i != null) return i; string nom = Gardee(id); bool clair = Habits.Clair;
             string racine = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icones"), fc = System.IO.Path.Combine(racine, "clair", nom), fs = System.IO.Path.Combine(racine, "sombre", nom), f = clair ? fc : fs;
             try
             {
                 if (File.Exists(f) && (DateTime.Now - File.GetLastWriteTime(f)).TotalDays < 30)
                 {
-                    BitmapSource b; using (var s = new MemoryStream(File.ReadAllBytes(f))) b = new PngBitmapDecoder(s, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0]; b.Freeze(); return clair ? b : Habits.Finir(b);
+                    var b = Ouvrir(f); return clair ? b : Habits.Finir(b);
                 }
             }
             catch (Exception e) { Debug.WriteLine(e); } // fichier abime : on relit l'icone d'origine
@@ -300,7 +340,7 @@ namespace GlowUp
     // ---------- Recherche facon Spotlight ----------
     class Resultat { public string Titre, Detail, Glyphe, Genre = "Actions", Verbe, Signe, Couleur, Mots, Partie, Chemin; public ImageSource Icone; public Appli Appli; public Action Agir; public Func<bool?> Etat; public bool Reste; public double Note; }
 
-    partial class Spotlight : Window
+    partial class Spotlight : Vitre
     {
         static Spotlight ouvert;
         public static Action<string> Commande;
@@ -312,12 +352,16 @@ namespace GlowUp
         List<Resultat> locaux = new List<Resultat>(), fichiers = new List<Resultat>(), affiches = new List<Resultat>();
         int sel, version; bool ferme;
 
-        public static void Basculer() { if (ouvert != null) { ouvert.Quitter(); return; } var m = Encoche.Moi; if (m != null && m.Tendue) return; if (m != null && m.Deplie && Barre.EncocheVisible) { m.Tendre(); return; } ouvert = new Spotlight(); Ui.Devant(ouvert); ouvert.champ.Focus(); }
+        public static void Basculer() { if (ouvert != null) { ouvert.Quitter(); return; } var m = Encoche.Moi; if (m != null && m.Tendue) return; if (m != null && m.Deplie && Barre.EncocheVisible) { m.Tendre(); return; } ouvert = Neuf(); Ui.Devant(ouvert); ouvert.champ.Focus(); }
 
-        public Spotlight() : this(false) { }
-        public Spotlight(bool apercu)
+
+        public static void Montrer(string q) { if (ouvert != null) ouvert.Quitter(); Basculeur.Couvrir(); ouvert = Neuf(); Ui.Devant(ouvert); ouvert.champ.Focus(); ouvert.champ.Text = q; ouvert.champ.CaretIndex = q.Length; }
+
+        public static Spotlight Vide() { return new Spotlight(); } static Spotlight Neuf() { var s = Avance.Prendre(() => new Spotlight()); s.Garnir(false); return s; }
+        Spotlight() { Ui.Preparer(this, true); Title = "GlowUp - recherche"; } public Spotlight(bool apercu) : this() { Garnir(apercu); }
+        void Garnir(bool apercu)
         {
-            Ui.Preparer(this, true); Title = "GlowUp - recherche"; ile = apercu ? Encoche.Choisie : Encoche.Ile && Barre.EncocheVisible; Rubriquer(); if (ile) Jaillir(apercu); else Etaler(apercu);
+            ile = apercu ? Encoche.Choisie : Encoche.Ile && Barre.EncocheVisible; Rubriquer(); if (ile) Jaillir(apercu); else Etaler(apercu);
             champ.TextChanged += delegate { Chercher(); };
             attente.Tick += delegate { attente.Stop(); ChercherFichiers(); };
             PreviewKeyDown += Touche; Closing += delegate { ferme = true; }; Deactivated += delegate { Quitter(); };
@@ -345,7 +389,7 @@ namespace GlowUp
         }
 
         void Quitter() { Quitter(null); }
-        void Quitter(Action apres) { if (ferme) return; ferme = true; if (ile) { Rentrer(apres); return; } Close(); if (apres != null) apres(); }
+        void Quitter(Action apres) { if (ferme) return; ferme = true; if (ile) { Rentrer(apres); return; } if (!IsLoaded) { Close(); if (apres != null) apres(); return; } var f = Ui.Anim(1, 0, 110); f.Completed += delegate { Close(); if (apres != null) apres(); }; toile.BeginAnimation(OpacityProperty, f); }
 
         void Touche(object o, KeyEventArgs e)
         {
@@ -361,8 +405,9 @@ namespace GlowUp
 
         void Agir(Resultat r)
         {
+            if (r.Genre == "IA") { string q = champ.Text; Quitter(delegate { IA.Demander(q); }); return; }
             if (r.Reste) { try { r.Agir(); } catch (Exception e) { Journal.Noter("action", e); } Relire(); champ.Focus(); return; } // un interrupteur : la recherche reste ouverte
-            Quitter(delegate { try { r.Agir(); } catch (Exception e) { MessageBox.Show(Tr._("Impossible d’ouvrir « ") + r.Titre + " ».\n" + e.Message, "GlowUp"); } });
+            Quitter(delegate { try { r.Agir(); } catch (Exception e) { Alerte.Dire(Tr._("Impossible d’ouvrir « ") + r.Titre + Tr._(" »"), e.Message); } });
         }
 
         static Resultat Action(string t, string d, string g, Action a) { return new Resultat { Titre = t, Detail = d, Glyphe = g, Agir = a }; }
@@ -376,6 +421,7 @@ namespace GlowUp
             if (f) attente.Start();
         }
 
+        static ImageSource bille;
         static List<Resultat> Locaux(string brut, string q)
         {
             var r = new List<Resultat>(); if (q.Length == 0) return r; double v;
@@ -386,10 +432,11 @@ namespace GlowUp
             }
             foreach (var x in Applis.Liste)
             {
+                if (x.Double) continue;
                 double n = Applis.Note(x, q); if (n > 0) { var a = DeAppli(x); a.Note = n; r.Add(a); }
             }
             foreach (var x in Actions()) { x.Note = Noter(x, q) - 1; x.Partie = null; if (x.Note > 0) r.Add(x); } r.AddRange(Comprendre(q)); r.AddRange(Proposer(q));
-            r = r.OrderByDescending(x => x.Note).Take(6).ToList();
+            r = r.OrderByDescending(x => x.Note).Take(6).ToList(); if (IA.Prete && brut.Length > 2) { if (bille == null) bille = Dessin.Rendu(new Etincelle(30), 30, 30); r.Add(new Resultat { Titre = brut, Detail = IA.Nom, Icone = bille, Genre = "IA", Verbe = Tr._("Demander à ") + IA.Nom, Agir = delegate { } }); }
             var web = Action(Tr._("Rechercher « ") + brut + Tr._(" » sur le Web"), Tr._("Navigateur"), "\uE774", delegate { Ouvrir("https://www.google.com/search?q=" + Uri.EscapeDataString(brut)); }); web.Genre = "Web"; web.Verbe = Tr._("Rechercher sur le Web"); r.Add(web);
             return r;
         }
@@ -434,6 +481,7 @@ namespace GlowUp
             affiches = rub >= 0 ? locaux.Concat(fichiers.Where(f => !locaux.Any(x => string.Equals(x.Chemin, f.Chemin, StringComparison.OrdinalIgnoreCase)))).ToList() : locaux.Take(Math.Max(0, locaux.Count - 1)).Concat(fichiers).Concat(locaux.Skip(Math.Max(0, locaux.Count - 1))).ToList(); if (ile) Garnir(); else Habiller();
         }
 
+        public static void Chauffer() { if (ouvert != null) return; var s = new Spotlight(true); Chauffe.Monter(s, s.toile, s.Width, s.Height); }
         public BitmapSource Apercu(string q, int r)
         {
             Exemples(); rub = r; PeindreJetons(); Indiquer(); champ.Text = q; Chercher(); attente.Stop(); if (ile) { toile.Measure(new Size(Width, Height)); toile.Arrange(new Rect(0, 0, Width, Height)); Viser(false); } liste.BeginAnimation(OpacityProperty, null); liste.RenderTransform = null; Content = null; toile.Margin = new Thickness(Left, Top, 0, 0); var g = Fenetre(); g.Children.Add(toile); return Dessin.Rendu(g, 1366, 768);
@@ -442,17 +490,17 @@ namespace GlowUp
     }
 
     // ---------- Launchpad ----------
-    class Launchpad : Window
+    class Launchpad : Vitre
     {
         const int Col = 7, Lig = 4;
-        static Launchpad ouvert; public static bool Ouvert { get { return ouvert != null; } } static ImageSource flou; static string flouDe;
+        static Launchpad ouvert; public static bool Ouvert { get { return ouvert != null; } } static volatile ImageSource flou; static volatile string flouDe;
         readonly double L = SystemParameters.PrimaryScreenWidth, H = SystemParameters.PrimaryScreenHeight;
         readonly Grid racine = new Grid(), contenu = new Grid();
         readonly StackPanel pages = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left }, points = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         readonly TranslateTransform glisse = new TranslateTransform();
         readonly TextBox champ = Ui.Champ(14);
         readonly Dictionary<Appli, Image> images = new Dictionary<Appli, Image>();
-        List<Appli> filtrees = new List<Appli>(); int page, nb; bool ferme; DateTime molette;
+        List<Appli> filtrees = new List<Appli>(); int page, nb; bool ferme; DateTime molette; readonly DispatcherTimer suite = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(360) };
 
         public static void Basculer() { if (ouvert != null) { ouvert.Quitter(null); return; } ouvert = new Launchpad(); Ui.Devant(ouvert); Barre.Couronner(); ouvert.champ.Focus(); ouvert.Entrer(); }
 
@@ -471,23 +519,27 @@ namespace GlowUp
             Grid.SetRow(points, 2); contenu.Children.Add(points); racine.Children.Add(contenu); racine.Background = Brushes.Black; Content = racine;
 
             champ.TextChanged += delegate { indice.Visibility = champ.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; page = 0; Remplir(); };
-            racine.MouseLeftButtonUp += delegate { Quitter(null); }; PreviewKeyDown += Touche; Closing += delegate { ferme = true; }; Deactivated += delegate { Quitter(null); };
+            racine.MouseLeftButtonUp += delegate { Quitter(null); }; PreviewKeyDown += Touche; Closing += delegate { ferme = true; suite.Stop(); }; Deactivated += delegate { Quitter(null); };
+            suite.Tick += delegate { suite.Interval = TimeSpan.FromMilliseconds(45); for (int i = 0; i < nb; i++) if (Garnir(i)) return; suite.Stop(); };
             MouseWheel += delegate(object o, MouseWheelEventArgs e) { if ((DateTime.Now - molette).TotalMilliseconds < 260) return; molette = DateTime.Now; Aller(page + (e.Delta < 0 ? 1 : -1)); };
             Action maj = Actualiser; Applis.Changement += maj; Closed += delegate { Applis.Changement -= maj; if (ouvert == this) ouvert = null; };
             Applis.Rafraichir(Dispatcher); Remplir();
         }
 
+        // Le fond flou est prepare a part des que le fond d'ecran change : l'ouverture ne l'attend pas.
+        public static void Preparer() { var f = new Thread(delegate() { try { Thread.Sleep(4000); Flou(); } catch (Exception e) { Journal.Noter("launchpad", e.Message); } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "flou" }; f.SetApartmentState(ApartmentState.STA); f.Start(); }
+        public static void Chauffer() { if (ouvert != null) return; var p = new Launchpad(); Chauffe.Monter(p, p.racine, p.L, p.H); }
         static ImageSource Flou()
         {
-            if (flou != null && flouDe == Dessin.CheminFond) return flou;
+            string de = Dessin.CheminFond; if (flou != null && flouDe == de) return flou;
             var i = new Image { Source = Dessin.ImageFond((int)SystemParameters.PrimaryScreenWidth), Stretch = Stretch.Fill, Width = 402, Height = 252, Margin = new Thickness(-30), Effect = new BlurEffect { Radius = 26, KernelType = KernelType.Gaussian } };
-            var g = new Grid { ClipToBounds = true }; g.Children.Add(i); var r = Dessin.Rendu(g, 342, 192); r.Freeze(); flouDe = Dessin.CheminFond; return flou = r;
+            var g = new Grid { ClipToBounds = true }; g.Children.Add(i); var r = Dessin.Rendu(g, 342, 192); r.Freeze(); flou = r; flouDe = de; return r;
         }
 
         void Entrer()
         {
             var e = new ScaleTransform(1.12, 1.12, L / 2, H / 2); contenu.RenderTransform = e;
-            contenu.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 200)); e.BeginAnimation(ScaleTransform.ScaleXProperty, Ui.Anim(1.12, 1, 260)); e.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(1.12, 1, 260));
+            contenu.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 200)); e.BeginAnimation(ScaleTransform.ScaleXProperty, Ui.Anim(1.12, 1, 260)); e.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(1.12, 1, 260)); suite.Start();
         }
 
         void Quitter(Appli a)
@@ -509,32 +561,31 @@ namespace GlowUp
 
         void Aller(int p)
         {
-            p = Math.Max(0, Math.Min(nb - 1, p)); page = p; glisse.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-p * L, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            p = Math.Max(0, Math.Min(nb - 1, p)); page = p; Garnir(p); glisse.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-p * L, TimeSpan.FromMilliseconds(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
             for (int i = 0; i < points.Children.Count; i++) points.Children[i].Opacity = i == p ? 1 : .35;
         }
 
-        int vus;
+        List<Appli> vues;
         void Actualiser()
         {
-            if (Applis.Liste.Count != vus) { Remplir(); return; }
+            if (Applis.Liste != vues) { bool pareil = Applis.Liste.Count == vues.Count && Applis.Liste.Zip(vues, (a, b) => a == b).All(x => x); vues = Applis.Liste; if (!pareil) { Remplir(); return; } }
             foreach (var k in images) if (k.Key.Icone != null && k.Value.Source != k.Key.Icone) k.Value.Source = k.Key.Icone;
         }
 
         void Remplir()
         {
-            string q = Applis.Norm(champ.Text); var tout = Applis.Liste; vus = tout.Count; images.Clear(); pages.Children.Clear(); points.Children.Clear();
-            filtrees = q.Length == 0 ? tout : tout.Select(a => new { a, n = Applis.Note(a, q) }).Where(x => x.n > 0).OrderByDescending(x => x.n).Select(x => x.a).ToList();
+            string q = Applis.Norm(champ.Text); var tout = Applis.Liste; vues = tout; images.Clear(); pages.Children.Clear(); points.Children.Clear();
+            filtrees = q.Length == 0 ? tout.Where(a => !a.Double).ToList() : tout.Where(a => !a.Double).Select(a => new { a, n = Applis.Note(a, q) }).Where(x => x.n > 0).OrderByDescending(x => x.n).Select(x => x.a).ToList();
             nb = Math.Max(1, (filtrees.Count + Col * Lig - 1) / (Col * Lig));
             for (int p = 0; p < nb; p++)
             {
-                var g = new UniformGrid { Columns = Col, Rows = Lig, Width = L - 180, Height = H - 160, Margin = new Thickness(90, 0, 90, 0) };
-                foreach (var a in filtrees.Skip(p * Col * Lig).Take(Col * Lig)) g.Children.Add(Case(a));
-                pages.Children.Add(g); int n = p;
+                pages.Children.Add(new UniformGrid { Columns = Col, Rows = Lig, Width = L - 180, Height = H - 160, Margin = new Thickness(90, 0, 90, 0) }); int n = p;
                 var pt = new Border { Background = Brushes.Transparent, Padding = new Thickness(6), Child = new Ellipse { Width = 7, Height = 7, Fill = Brushes.White } };
                 pt.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Aller(n); }; points.Children.Add(pt);
             }
-            points.Visibility = nb > 1 ? Visibility.Visible : Visibility.Hidden; page = Math.Min(page, nb - 1); Aller(page);
+            points.Visibility = nb > 1 ? Visibility.Visible : Visibility.Hidden; page = Math.Min(page, nb - 1); Aller(page); if (IsLoaded && !ferme) suite.Start();
         }
+        bool Garnir(int p) { var g = (UniformGrid)pages.Children[p]; if (g.Children.Count > 0) return false; foreach (var a in filtrees.Skip(p * Col * Lig).Take(Col * Lig)) g.Children.Add(Case(a)); return g.Children.Count > 0; }
 
         FrameworkElement Case(Appli a)
         {
@@ -553,7 +604,6 @@ namespace GlowUp
     // ---------- Son et luminosite ----------
     static class Materiel
     {
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerateur { }
         [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), ComImport]
         interface IEnumerateur { int a(); [PreserveSig] int GetDefaultAudioEndpoint(int flux, int role, out IPeripherique p); }
         [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown), ComImport]
@@ -617,7 +667,7 @@ namespace GlowUp
                         using (var s = new ManagementObjectSearcher("root\\wmi", "SELECT * FROM WmiMonitorBrightnessMethods")) foreach (ManagementObject o in s.Get()) o.InvokeMethod("WmiSetBrightness", new object[] { 0u, (byte)x });
                 }
                 catch (ManagementException e) { Debug.WriteLine(e); }
-                finally { actif = 0; }
+                finally { actif = 0; } if (Thread.VolatileRead(ref voulue) >= 0) Luminosite(voulue / 100.0); // demandee juste au moment de finir
             });
         }
 

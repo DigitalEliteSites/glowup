@@ -17,7 +17,7 @@ namespace GlowUp
     {
         public class Appareil
         {
-            public string Nom, Genre, Id; public ulong Adresse; public Guid Boite; public bool Connecte, EnCours, Fil; public int Pile = -1; public DateTime Vu = DateTime.MinValue; public string Souci;
+            public string Nom, Vrai, Genre, Id; public ulong Adresse; public Guid Boite; public bool Connecte, EnCours, Fil; public int Pile = -1; public DateTime Vu = DateTime.MinValue; public string Souci;
             public bool Son { get { return Genre == "casque" || Genre == "ecouteurs" || Genre == "enceinte"; } }
             public bool Saisie { get { return Genre == "souris" || Genre == "clavier" || Genre == "manette"; } }
             public string Signe { get { return Genre == "ordinateur" ? "portable" : Genre == "autre" ? "bluetooth" : Genre; } }
@@ -71,13 +71,30 @@ namespace GlowUp
                 var vus = new HashSet<Guid>(); foreach (var g in traces.Values.Where(t => !string.IsNullOrEmpty(t.Nom)).GroupBy(t => t.Boite == Guid.Empty ? new Guid((int)(t.Adresse & 0xFFFFFFFF), (short)(t.Adresse >> 32), 1, new byte[8]) : t.Boite))
                 {
                     var c = g.FirstOrDefault(t => t.Classique) ?? g.First(); Appareil a; bool neuf = !connus.TryGetValue(g.Key, out a); if (neuf) connus[g.Key] = a = new Appareil { Boite = g.Key }; vus.Add(g.Key); bool avant = a.Connecte;
-                    a.Nom = c.Nom; a.Id = c.Id; a.Adresse = c.Adresse; a.Connecte = g.Any(t => t.Connecte); a.Genre = GenreDe(c.Nom, g.SelectMany(t => t.Sortes ?? new string[0]).ToArray(), c.Classe, g.Max(t => t.Aspect)); if (a.Connecte) a.Souci = null; if (!neuf && avant != a.Connecte) bouge.Add(a);
+                    a.Vrai = c.Nom; a.Id = c.Id; a.Adresse = c.Adresse; a.Nom = Surnom(a) ?? c.Nom; a.Connecte = g.Any(t => t.Connecte); a.Genre = GenreDe(c.Nom, g.SelectMany(t => t.Sortes ?? new string[0]).ToArray(), c.Classe, g.Max(t => t.Aspect)); if (a.Connecte) a.Souci = null; if (!neuf && avant != a.Connecte) bouge.Add(a);
                 }
                 foreach (var k in connus.Keys.Where(k => !vus.Contains(k)).ToList()) connus.Remove(k);
             }
             foreach (var a in bouge) { var x = a; Task.Run(async delegate { if (x.Connecte) await Piles(); if (Bascule != null) Bascule(x); Prevenir(); }); } Prevenir();
         }
         static void Prevenir() { if (Change != null) Change(); }
+
+        // --- le nom qu'on leur donne ---
+        // Garde dans les reglages, par appareil. L'appareil et Windows n'en savent rien : son vrai nom revient quand on veut.
+        const char Entre = '|', Puis = '>'; static string Repere(Appareil a) { return a.Fil ? "usb" + a.Id : a.Adresse.ToString("X12"); }
+        // Essai, dans un dossier a part : les noms donnes, gardes, puis rendus.
+        public static void EssayerNoms(string f)
+        {
+            var a = new Appareil { Nom = "TWS-500", Vrai = "TWS-500", Adresse = 0x112233445566, Id = "a" }; var b = new Appareil { Nom = "Souris", Vrai = "Souris", Adresse = 0x112233445577, Id = "b" }; var l = new List<string>(); Action<string, bool> v = (t, ok) => l.Add((ok ? "ok    " : "RATE  ") + t);
+            Nommer(a, "  Mes   écouteurs "); v("nom donne", a.Nom == "Mes écouteurs" && Surnom(a) == "Mes écouteurs" && a.Vrai == "TWS-500"); Nommer(b, "Souris > du | bureau = 1"); v("signes speciaux : " + Surnom(b), Surnom(b) != null && Surnom(b) == b.Nom && Surnom(a) == "Mes écouteurs"); Nommer(a, new string('x', 90)); v("trop long : " + a.Nom.Length, a.Nom.Length == 40 && Surnom(a) == a.Nom); Nommer(a, "TWS-500"); v("nom d'origine", Surnom(a) == null && a.Nom == "TWS-500"); Nommer(b, ""); v("vide", Surnom(b) == null && b.Nom == "Souris"); Nommer(a, "Salon"); l.Add("reste : " + Reglages.Texte("appareilsnoms", "")); System.IO.File.WriteAllLines(f, l);
+        }
+        static IEnumerable<string[]> Surnoms { get { return Reglages.Texte("appareilsnoms", "").Split(Entre).Select(x => x.Split(new[] { Puis }, 2)).Where(x => x.Length == 2 && x[1] != ""); } }
+        public static string Surnom(Appareil a) { string r = Repere(a); var x = Surnoms.FirstOrDefault(y => y[0] == r); return x == null ? null : x[1]; }
+        // Vide, ou son vrai nom : on n'en garde rien.
+        public static void Nommer(Appareil a, string nom)
+        {
+            nom = System.Text.RegularExpressions.Regex.Replace((nom ?? "").Replace(Entre, ' ').Replace(Puis, ' '), @"\s+", " ").Trim(); if (nom.Length > 40) nom = nom.Substring(0, 40).Trim(); string r = Repere(a), vrai = a.Vrai ?? a.Nom; var l = Surnoms.Where(x => x[0] != r).ToList(); if (nom != "" && nom != vrai) l.Add(new[] { r, nom }); else nom = vrai; Reglages.Ecrire("appareilsnoms", string.Join(Entre.ToString(), l.Select(x => x[0] + Puis + x[1]))); a.Vrai = vrai; a.Nom = nom; Prevenir();
+        }
 
         // Les connectes d'abord, puis ce qui se connecte d'un clic (casques, enceintes), les plus recents devant.
         static List<Appareil> exemple; // appareils inventes, pour les images de demonstration
@@ -91,7 +108,7 @@ namespace GlowUp
         {
             try
             {
-                foreach (var i in Classiques()) lock (traces) foreach (var a in connus.Values) if (a.Adresse == i.Adresse) a.Vu = Date(i.Usage); const string k = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
+                foreach (var i in await Task.Run(() => Classiques())) lock (traces) foreach (var a in connus.Values) if (a.Adresse == i.Adresse) a.Vu = Date(i.Usage); const string k = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
                 foreach (var a in Liste.Where(x => x.Connecte)) { int n = -1; foreach (var d in await DeviceInformation.FindAllAsync("System.Devices.ContainerId:=\"{" + a.Boite + "}\"", new[] { k }, DeviceInformationKind.Device).Fin()) { object v; if (d.Properties.TryGetValue(k, out v) && v is byte && (byte)v <= 100) n = (byte)v; } a.Pile = n; }
             }
             catch (Exception e) { Journal.Noter("bluetooth", e.Message); }
@@ -100,9 +117,9 @@ namespace GlowUp
         // --- connecter, deconnecter ---
         public static async Task<bool> Basculer(Appareil a)
         {
-            if (a.EnCours) return a.Connecte; bool veut = !a.Connecte; a.EnCours = true; a.Souci = null; Prevenir(); bool ok = false;
+            if (a.EnCours) return a.Connecte; bool veut = !a.Connecte; a.EnCours = true; a.Souci = null; Prevenir(); if (veut) CarteEcouteurs.Montrer(a); bool ok = false;
             try { ok = await Task.Run(delegate { return Commander(a, veut); }); } catch (Exception e) { Journal.Noter("bluetooth", e); }
-            a.EnCours = false; if (ok) a.Connecte = veut; else a.Souci = veut ? Tr._("Introuvable") : Tr._("Toujours connecté"); Prevenir(); return ok;
+            a.EnCours = false; if (ok) a.Connecte = veut; else a.Souci = veut ? Tr._("Introuvable") : Tr._("Toujours connecté"); Prevenir(); if (veut) CarteEcouteurs.Revoir(a); return ok;
         }
         static bool Commander(Appareil a, bool oui)
         {
@@ -189,7 +206,6 @@ namespace GlowUp
         [DllImport("bthprops.cpl")] static extern IntPtr BluetoothFindFirstRadio(ref RADIO p, out IntPtr radio); [DllImport("bthprops.cpl")] static extern bool BluetoothFindRadioClose(IntPtr f); [DllImport("kernel32.dll")] static extern bool DeviceIoControl(IntPtr h, uint code, ref ulong adresse, int n, IntPtr s, int ns, out int lus, IntPtr o);
         [DllImport("ole32.dll")] static extern int PropVariantClear(ref VAR v);
         [StructLayout(LayoutKind.Sequential, Pack = 4)] struct CLE { public Guid g; public uint n; } [StructLayout(LayoutKind.Explicit, Size = 24)] struct VAR { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; } [StructLayout(LayoutKind.Sequential)] struct KS { public Guid g; public int id, drapeaux; }
-        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerateur { }
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IEnum { [PreserveSig] int EnumAudioEndpoints(int flux, int etats, out ICollection l); [PreserveSig] int GetDefaultAudioEndpoint(int flux, int role, out IAppareil p); [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IAppareil p); }
         [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICollection { [PreserveSig] int GetCount(out uint n); [PreserveSig] int Item(uint i, out IAppareil p); }
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAppareil { [PreserveSig] int Activate(ref Guid i, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int OpenPropertyStore(int mode, out IMagasin m); }

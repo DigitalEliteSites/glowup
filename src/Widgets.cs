@@ -160,7 +160,7 @@ namespace GlowUp
     }
 
     // La fenetre qui porte un widget, posee sur le fond d'ecran, sous toutes les autres.
-    class Cadre : Window
+    class Cadre : Vitre
     {
         public const double Rayon = 25; const int M = 26; public readonly Module Mod; public Fiche F { get { return Mod.F; } }
         readonly Grid racine = new Grid { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(M), RenderTransformOrigin = new Point(.5, .5) }; readonly ScaleTransform zoom = new ScaleTransform(1, 1); readonly RotateTransform danse = new RotateTransform();
@@ -174,7 +174,7 @@ namespace GlowUp
             moins.MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; }; moins.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Widgets.Retirer(this); };
             racine.Background = Brushes.Transparent; fond.Children.Add(Mod.Vue); racine.Children.Add(fond); racine.Children.Add(reflet); racine.Children.Add(points); racine.Children.Add(moins); Mod.Garde = Widgets.Sauver; Mod.Refait = Habiller; Mod.Glisse = Glisser; Mod.Avance = delegate(double p) { points.N = Mod.Pages; points.BeginAnimation(Points.PosProperty, null); points.Pos = p; }; Dimensionner(); Mod.Refaire();
             SourceInitialized += delegate { var k = new WindowInteropHelper(this).Handle; W32.SetWindowLong(k, -20, W32.GetWindowLong(k, -20) | 0x08000080); W32.SetWindowLongPtr(k, -8, W32.FindWindow("Progman", null)); HwndSource.FromHwnd(k).AddHook(Bas); W32.SetWindowPos(k, new IntPtr(1), 0, 0, 0, 0, 0x13); };
-            MouseEnter += delegate { Grandir(1.045, 280, true); reflet.BeginAnimation(OpacityProperty, Ui.Anim(reflet.Opacity, 1, 180)); if (tour == null) Mod.Avance(Mod.Position); points.Montrer(!Widgets.Edition); }; MouseLeave += delegate { if (!appui) Grandir(1, 220, false); reflet.BeginAnimation(OpacityProperty, Ui.Anim(reflet.Opacity, 0, 260)); points.Montrer(false); Mod.Quitte(); };
+            MouseEnter += delegate { if (Gonfle) Grandir(1.045, 280, true); if (Reglages.Lire("wreflet")) reflet.BeginAnimation(OpacityProperty, Ui.Anim(reflet.Opacity, 1, 180)); if (tour == null) Mod.Avance(Mod.Position); points.Montrer(!Widgets.Edition); }; MouseLeave += delegate { if (!appui) Grandir(1, 220, false); reflet.BeginAnimation(OpacityProperty, Ui.Anim(reflet.Opacity, 0, 260)); points.Montrer(false); Mod.Quitte(); };
             MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { appui = true; deplace = false; prise = e.GetPosition(this); Grandir(.975, 90, false); CaptureMouse(); }; MouseMove += Bouger; LostMouseCapture += delegate { if (appui) Lacher(); };
             MouseLeftButtonUp += delegate { if (!appui) return; bool clic = !deplace; Lacher(); ReleaseMouseCapture(); if (clic && !Widgets.Edition && Mod.Clic != null) try { Mod.Clic(); } catch (Exception x) { Journal.Noter("widget", x); } };
             MouseRightButtonUp += delegate(object o, MouseButtonEventArgs e) { var q = e.GetPosition(this); MenuVerre.Ouvrir(Left + q.X, Top + q.Y, Menu(), false, null); }; MouseWheel += delegate(object o, MouseWheelEventArgs e) { Rouler(e.Delta); }; Closing += delegate { Mod.Ferme = true; };
@@ -241,7 +241,9 @@ namespace GlowUp
             double x = F.X - M, y = F.Y - M; if (Math.Abs(Left - x) < .5 && Math.Abs(Top - y) < .5) return; var e = new QuinticEase { EasingMode = EasingMode.EaseInOut }; var d = TimeSpan.FromMilliseconds(520); var a = new DoubleAnimation(Left, x, d) { EasingFunction = e }; var b = new DoubleAnimation(Top, y, d) { EasingFunction = e };
             b.Completed += delegate { BeginAnimation(LeftProperty, null); BeginAnimation(TopProperty, null); Left = x; Top = y; Recuire(); }; BeginAnimation(LeftProperty, a); BeginAnimation(TopProperty, b);
         }
-        public void Lacher() { appui = false; Grandir(IsMouseOver ? 1.045 : 1, 200, false); if (!deplace && !Widgets.Edition) return; deplace = false; Recuire(); Widgets.Sauver(); }
+        // « wgrossir » et « wreflet » (Reglages, Widgets) : se soulever sous la souris, et la lumiere blanche qui la suit.
+        static bool Gonfle { get { return Reglages.Lire("wgrossir"); } }
+        public void Lacher() { appui = false; Grandir(IsMouseOver && Gonfle ? 1.045 : 1, 200, false); if (!deplace && !Widgets.Edition) return; deplace = false; Recuire(); Widgets.Sauver(); }
         public void Apparaitre() { zoom.BeginAnimation(ScaleTransform.ScaleXProperty, null); racine.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 200)); zoom.ScaleX = zoom.ScaleY = .7; Grandir(1, 380, true); }
         public void Disparaitre(Action fin) { var a = Ui.Anim(1, 0, 170); a.Completed += delegate { fin(); }; Grandir(.6, 170, false); racine.BeginAnimation(OpacityProperty, a); }
 

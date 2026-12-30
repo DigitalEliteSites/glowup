@@ -29,9 +29,9 @@ namespace GlowUp
         }
         public static async Task<BitmapSource> Image(IRandomAccessStream f, int largeur)
         {
-            f.Seek(0); var l = new DataReader(f); await Charger(l, (uint)f.Size); var o = new byte[f.Size]; l.ReadBytes(o);
-            var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; if (largeur > 0) b.DecodePixelWidth = largeur; b.StreamSource = new MemoryStream(o); b.EndInit(); b.Freeze(); return b;
+            var o = await Octets(f); var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; if (largeur > 0) b.DecodePixelWidth = largeur; b.StreamSource = new MemoryStream(o); b.EndInit(); b.Freeze(); return b;
         }
+        public static async Task<byte[]> Octets(IRandomAccessStream f) { f.Seek(0); var l = new DataReader(f); await Charger(l, (uint)f.Size); var o = new byte[f.Size]; l.ReadBytes(o); return o; }
         static Task<uint> Charger(DataReader l, uint n)
         {
             var t = new TaskCompletionSource<uint>(); var op = l.LoadAsync(n); op.Completed = (o, s) => { try { t.TrySetResult(o.GetResults()); } catch (Exception e) { t.TrySetException(e); } }; return t.Task;
@@ -98,20 +98,22 @@ namespace GlowUp
             }
             catch (Exception e) { if (!Partie(e)) Journal.Noter("musique", e.Message); }
         }
-        public static async Task<Morceau> Lire(bool image) { try { return await Demander(image); } catch (Exception e) { if (!Partie(e)) throw; return null; } }
-        static async Task<Morceau> Demander(bool image)
+        public static async Task<Morceau> Lire(bool image, int cote = 160) { try { return await Demander(image, cote); } catch (Exception e) { if (!Partie(e)) throw; return null; } }
+        static async Task<Morceau> Demander(bool image, int cote)
         {
             var s = await Session(); if (s == null) return null; var p = await s.TryGetMediaPropertiesAsync().Fin(); if (p == null) return null;
             var m = new Morceau { Titre = p.Title, Artiste = string.IsNullOrEmpty(p.Artist) ? p.AlbumTitle : p.Artist, Source = s.SourceAppUserModelId, Joue = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing };
             if (string.IsNullOrEmpty(m.Titre)) return null;
             var t = s.GetTimelineProperties(); if (t != null) { m.Duree = (t.EndTime - t.StartTime).TotalMilliseconds; m.Position = (t.Position - t.StartTime).TotalMilliseconds + (m.Joue && t.LastUpdatedTime.Year > 2000 ? Math.Max(0, (DateTimeOffset.Now - t.LastUpdatedTime).TotalMilliseconds) : 0); }
-            if (image && p.Thumbnail != null) try { using (var f = await p.Thumbnail.OpenReadAsync().Fin()) m.Image = await Attente.Image(f, 160); } catch (Exception e) { System.Diagnostics.Debug.WriteLine(e); }
+            if (image && p.Thumbnail != null) try { using (var f = await p.Thumbnail.OpenReadAsync().Fin()) m.Image = await Attente.Image(f, cote); } catch (Exception e) { System.Diagnostics.Debug.WriteLine(e); }
             return m;
         }
         public static async Task Agir(string quoi)
         {
             try { await Commander(quoi); } catch (Exception e) { if (!Partie(e)) throw; }
         }
+        // Aller a un endroit du morceau, en millisecondes. Certaines applications refusent : rien ne se passe.
+        public static async Task<bool> Aller(double ms) { try { var s = await Session(); if (s == null) return false; var t = s.GetTimelineProperties(); return await s.TryChangePlaybackPositionAsync((t.StartTime + TimeSpan.FromMilliseconds(ms)).Ticks).Fin(); } catch (Exception e) { if (!Partie(e)) Journal.Noter("musique", e.Message); return false; } }
         static async Task Commander(string quoi)
         {
             var s = await Session(); if (s == null) return;

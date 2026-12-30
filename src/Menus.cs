@@ -28,22 +28,29 @@ namespace GlowUp
         public static Article Sous(string t, Func<IEnumerable<Article>> l) { return new Article { Texte = t, Enfants = l }; } // un sous-menu
     }
 
-    class MenuVerre : Window
+    class MenuVerre : Vitre
     {
         public static MenuVerre Ouvert; public static bool Essai; const double Ligne = 24, M = Verre.Marge;
-        readonly List<Article> articles; readonly List<Border> lignes = new List<Border>(); readonly Action fini; int sel = -1, surQui = -1; bool ferme; readonly IntPtr avant; readonly MenuVerre parent; MenuVerre enfant; readonly DispatcherTimer retard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        List<Article> articles; readonly List<Border> lignes = new List<Border>(); Action fini; int sel = -1, surQui = -1; bool ferme; IntPtr avant; MenuVerre parent, enfant; readonly DispatcherTimer retard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
 
         // x, y : point d'ancrage a l'ecran ; versHaut : le menu s'ouvre au-dessus du point, centre sur x (cas du Dock).
         public static MenuVerre Ouvrir(double x, double y, IEnumerable<Article> l, bool versHaut, Action fini)
         {
-            if (Ouvert != null) Ouvert.Quitter(null); var m = new MenuVerre(x, y, l.ToList(), versHaut, fini, null); Ouvert = m; Ui.Devant(m); return m;
+            if (Ouvert != null) Ouvert.Quitter(null); var m = Avance.Prendre(() => new MenuVerre(false)); m.Garnir(x, y, l.ToList(), versHaut, fini, null); Ouvert = m; Ui.Devant(m); return m;
         }
 
         // Essai : le menu seul, a poser sur une image du bureau.
-        public static FrameworkElement Apercu(double x, double y, List<Article> l) { Essai = true; var m = new MenuVerre(x, y, l, false, null, null); var h = (Grid)m.Content; m.Content = null; h.Margin = new Thickness(m.Left + M, m.Top + M, 0, 0); return h; }
-        MenuVerre(double x, double y, List<Article> l, bool versHaut, Action f, MenuVerre pere)
+        public static FrameworkElement Apercu(double x, double y, List<Article> l) { Essai = true; var m = new MenuVerre(false); m.Garnir(x, y, l, false, null, null); var h = (Grid)m.Content; m.Content = null; h.Margin = new Thickness(m.Left + M, m.Top + M, 0, 0); return h; }
+        public static MenuVerre Vide() { return new MenuVerre(false); }
+        // La fenetre seule. Un sous-menu ne prend jamais le clavier.
+        MenuVerre(bool sous)
         {
-            articles = l; fini = f; parent = pere; avant = W32.GetForegroundWindow(); Ui.Preparer(this, true); Title = "GlowUp - menu"; FontFamily = Police.Texte; ShowActivated = pere == null;
+            Ui.Preparer(this, true); Title = "GlowUp - menu"; FontFamily = Police.Texte; ShowActivated = !sous;
+            if (sous) SourceInitialized += delegate { var k = new WindowInteropHelper(this).Handle; W32.SetWindowLong(k, -20, W32.GetWindowLong(k, -20) | 0x08000000); HwndSource.FromHwnd(k).AddHook(delegate(IntPtr w, int m, IntPtr p, IntPtr q, ref bool fait) { if (m != 0x21) return IntPtr.Zero; fait = true; return new IntPtr(3); }); };
+        }
+        void Garnir(double x, double y, List<Article> l, bool versHaut, Action f, MenuVerre pere)
+        {
+            articles = l; fini = f; parent = pere; avant = W32.GetForegroundWindow();
             bool coches = l.Any(a => a.Coche), signes = l.Any(a => a.Signe != null); var pile = new StackPanel { Margin = new Thickness(5) };
             for (int i = 0; i < l.Count; i++)
             {
@@ -69,25 +76,39 @@ namespace GlowUp
             int ex = (int)Math.Max(0, gx), ey = (int)Math.Max(0, gy); int zl = (int)Math.Min(lm, le - ex), zh = (int)Math.Min(hm, he - ey); var z = Essai ? Verre.Papier(ex, ey, zl, zh, 14) : Verre.Ecran(ex, ey, zl, zh, 14);
             var fond = Verre.Plaque(Verre.Cuire(z, gx, gy, lm, hm, 13, .46, .42)); h.Children.Insert(0, fond); h.Width = lm; h.Height = hm; h.Margin = new Thickness(M); h.HorizontalAlignment = HorizontalAlignment.Left; h.VerticalAlignment = VerticalAlignment.Top; Content = h; if (Essai) return;
             Closing += delegate { ferme = true; retard.Stop(); Replier(); if (Ouvert == this) Ouvert = null; }; Closed += delegate { if (fini != null) fini(); }; Deactivated += delegate { if (parent == null) Quitter(null); }; KeyDown += Touche; retard.Tick += delegate { retard.Stop(); if (sel >= 0 && articles[sel].Enfants != null) Deplier(sel); else if (sel >= 0) Replier(); };
-            if (pere != null) { SourceInitialized += delegate { var k = new WindowInteropHelper(this).Handle; W32.SetWindowLong(k, -20, W32.GetWindowLong(k, -20) | 0x08000000); HwndSource.FromHwnd(k).AddHook(delegate(IntPtr w, int m, IntPtr p, IntPtr q, ref bool fait) { if (m != 0x21) return IntPtr.Zero; fait = true; return new IntPtr(3); }); }; MouseEnter += delegate { pere.retard.Stop(); pere.Choisir(pere.surQui); pere.retard.Stop(); }; }
+            if (pere != null) { MouseEnter += delegate { pere.retard.Stop(); pere.Choisir(pere.surQui); pere.retard.Stop(); }; }
+            if (pere == null) { depuis = Souris; veille.Tick += delegate { Veiller(); }; veille.Start(); Closed += delegate { veille.Stop(); }; }
             var t = new ScaleTransform(1, .97, 0, versHaut ? hm : 0); h.RenderTransform = t; t.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(.97, 1, 110)); h.BeginAnimation(OpacityProperty, Ui.Anim(0, 1, 90));
         }
 
         // Rangee d'icones : le nom du bouton survole s'affiche en bulle.
         Border Rangee(Article.Bouton[] l)
         {
-            var s = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center }; foreach (var x in l) { var a = x; var b = new Border { Width = 46, Height = 32, CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Child = new Sym(a.Symbole, 23, Brushes.White), ToolTip = a.Nom }; ToolTipService.SetInitialShowDelay(b, 350); b.MouseEnter += delegate { b.Background = Dessin.B("#0A7BFF"); }; b.MouseLeave += delegate { b.Background = Brushes.Transparent; }; b.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Quitter(a.Agir); }; s.Children.Add(b); }
+            var s = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center }; foreach (var x in l) { var a = x; var b = new Border { Width = 46, Height = 32, CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Child = new Sym(a.Symbole, 23, Brushes.White), ToolTip = a.Nom }; ToolTipService.SetInitialShowDelay(b, 350); b.MouseEnter += delegate { b.Background = Ton.Accent; }; b.MouseLeave += delegate { b.Background = Brushes.Transparent; }; b.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Quitter(a.Agir); }; s.Children.Add(b); }
             return new Border { Child = s, Padding = new Thickness(4, 2, 4, 4) };
         }
 
         // --- sous-menu : une seconde fenetre qui ne prend jamais le clavier ---
         void Deplier(int n)
         {
-            retard.Stop(); if (enfant != null && surQui == n) return; Replier(); surQui = n; var p = lignes[n].TranslatePoint(new Point(lignes[n].ActualWidth, 0), this); enfant = new MenuVerre(Left + p.X + 1, Top + p.Y - 5, articles[n].Enfants().ToList(), false, null, this); enfant.Show();
+            retard.Stop(); if (enfant != null && surQui == n) return; Replier(); surQui = n; var p = lignes[n].TranslatePoint(new Point(lignes[n].ActualWidth, 0), this); enfant = new MenuVerre(true); enfant.Garnir(Left + p.X + 1, Top + p.Y - 5, articles[n].Enfants().ToList(), false, null, this); enfant.Show();
         }
         void Replier() { if (enfant == null) return; var e = enfant; enfant = null; surQui = -1; e.Close(); }
 
-        void Choisir(int n) { sel = n; retard.Stop(); if (n >= 0 && (enfant != null || articles[n].Enfants != null)) retard.Start(); for (int i = 0; i < lignes.Count; i++) if (!articles[i].Trait && articles[i].Boutons == null) lignes[i].Background = i == n ? Dessin.B("#0A7BFF") : Brushes.Transparent; }
+        // La souris part ailleurs, ou un doigt touche a cote : le menu s'efface tout seul. Tant qu'elle reste pres de l'endroit ou il s'est ouvert, il attend.
+        readonly DispatcherTimer veille = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) }; Point depuis; bool venue, relache; DateTime partie = DateTime.MinValue; const double Autour = 26;
+        static Point Souris { get { var p = System.Windows.Forms.Cursor.Position; return new Point(p.X, p.Y); } }
+        bool Dedans(Point ecran, double autour)
+        {
+            if (enfant != null && enfant.IsLoaded && enfant.Dedans(ecran, autour)) return true; var p = PointFromScreen(ecran); return p.X >= M - autour && p.Y >= M - autour && p.X <= Width - M + autour && p.Y <= Height - M + autour;
+        }
+        void Veiller()
+        {
+            if (ferme || !IsLoaded) return; var p = Souris; bool dans = Dedans(p, 0), appui = ((W32.GetAsyncKeyState(1) | W32.GetAsyncKeyState(2) | W32.GetAsyncKeyState(4)) & 0x8000) != 0; if (dans) venue = true; if (!appui) relache = true; else if (relache && !dans) { Quitter(null); return; }
+            if (Dedans(p, Autour) || (p - depuis).Length < (venue ? 14 : 60)) { partie = DateTime.MinValue; return; } if (partie == DateTime.MinValue) partie = DateTime.Now; else if ((DateTime.Now - partie).TotalMilliseconds > 280) Quitter(null);
+        }
+
+        void Choisir(int n) { sel = n; retard.Stop(); if (n >= 0 && (enfant != null || articles[n].Enfants != null)) retard.Start(); for (int i = 0; i < lignes.Count; i++) if (!articles[i].Trait && articles[i].Boutons == null) lignes[i].Background = i == n ? Ton.Accent : Brushes.Transparent; }
         void Touche(object o, KeyEventArgs e)
         {
             if (e.Key == Key.Escape) { Quitter(null); W32.SetForegroundWindow(avant); }
@@ -100,7 +121,7 @@ namespace GlowUp
         void Valider(int n)
         {
             var a = articles[n].Agir; int k = 0; var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
-            t.Tick += delegate { k++; if (k == 1) lignes[n].Background = Brushes.Transparent; else if (k == 2) lignes[n].Background = Dessin.B("#0A7BFF"); else { t.Stop(); var r = this; while (r.parent != null) r = r.parent; r.Quitter(a); } }; t.Start();
+            t.Tick += delegate { k++; if (k == 1) lignes[n].Background = Brushes.Transparent; else if (k == 2) lignes[n].Background = Ton.Accent; else { t.Stop(); var r = this; while (r.parent != null) r = r.parent; r.Quitter(a); } }; t.Start();
         }
         public void Quitter(Action apres)
         {

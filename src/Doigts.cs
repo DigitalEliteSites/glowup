@@ -109,9 +109,9 @@ namespace GlowUp
 
         public static IEnumerable<Article> Menu()
         {
-            bool oui = Reglages.Lire("gestes", false); yield return Article.Choix(Tr._("Gestes comme sur un Mac"), oui, Basculer); if (oui && !Actifs) yield return Article.Info(Tr._("Actifs à ta prochaine ouverture de session")); yield return Article.Sep;
+            bool oui = Reglages.Lire("gestes", false); yield return Article.Choix(Tr._("Gestes à trois et quatre doigts"), oui, Basculer); if (oui && !Actifs) yield return Article.Info(Tr._("Actifs à ta prochaine ouverture de session")); yield return Article.Sep;
             foreach (var t in new[] { Tr._("3 doigts vers le haut : toutes les fenêtres"), Tr._("3 doigts vers le bas : fenêtres de l’app"), Tr._("3 doigts sur le côté : bureau ou app d’à côté"), Tr._("4 doigts pincés : Launchpad"), Tr._("4 doigts écartés : bureau") }) yield return Article.Info(t);
-            yield return Article.Sep; yield return Article.De(Tr._("Réglages du pavé tactile…"), delegate { Barre.Ouvrir("ms-settings:devices-touchpad"); });
+            yield return Article.Sep; yield return Article.De(Tr._("Réglages du pavé tactile…"), delegate { Preferences.Ouvrir("pave"); });
         }
 
         // ---------- demarrer, arreter ----------
@@ -183,19 +183,20 @@ namespace GlowUp
         [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint cle, out byte op, out uint f);
         static bool Est(IntPtr h) { if (W32.Classe(h) != "Windows.UI.Core.CoreWindow") return false; uint p; W32.GetWindowThreadProcessId(h, out p); return (W32.CheminProcessus(p) ?? "").EndsWith("\\SearchHost.exe", StringComparison.OrdinalIgnoreCase); }
         static IntPtr Trouver() { IntPtr h = IntPtr.Zero; for (int i = 0; i < 200 && (h = W32.FindWindowEx(IntPtr.Zero, h, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero; i++) if (Est(h)) return h; return IntPtr.Zero; }
-        static void Voiler(IntPtr h, bool o)
+        public static bool EstVoilee(IntPtr h) { uint k, f; byte op; return (W32.GetWindowLong(h, -20) & 0x80020) == 0x80020 && GetLayeredWindowAttributes(h, out k, out op, out f) && op == 0; }
+        public static void Voiler(IntPtr h, bool o)
         {
             if (!W32.IsWindow(h)) return; int ex = W32.GetWindowLong(h, -20); if (o) { W32.SetWindowLong(h, -20, ex | 0x80020); W32.SetLayeredWindowAttributes(h, 0, 0, 2); return; }
             uint k, f; byte op; if ((ex & 0x80000) == 0 || !GetLayeredWindowAttributes(h, out k, out op, out f) || op != 0) return; W32.SetLayeredWindowAttributes(h, 0, 255, 2); W32.SetWindowLong(h, -20, ex & ~0x80020);
         }
         // La barre des taches de Windows monte avec la recherche : voilee aussi, mais seulement si elle etait deja rangee.
-        static bool Rangee(IntPtr h) { W32.RECT r; return W32.GetWindowRect(h, out r) && r.T >= System.Windows.Forms.Screen.PrimaryScreen.Bounds.Bottom - 4; }
+        public static bool Rangee(IntPtr h) { W32.RECT r; return W32.GetWindowRect(h, out r) && r.T >= System.Windows.Forms.Screen.PrimaryScreen.Bounds.Bottom - 4; }
         static void Attendre(int ms) { fin.Stop(); fin.Interval = TimeSpan.FromMilliseconds(ms); fin.Start(); }
         public static void Armer()
         {
             try
             {
-                if (crochet == IntPtr.Zero) { if (!W32.IsWindow(w)) w = Trouver(); if (w != IntPtr.Zero && !W32.Voilee(w)) return; avant = W32.GetForegroundWindow(); crochet = W32.SetWinEventHook(0x8018, 0x8018, IntPtr.Zero, rappel, 0, 0, 0); if (crochet == IntPtr.Zero) return; Voiler(w, true); barre = W32.FindWindow("Shell_TrayWnd", null); if (barre != IntPtr.Zero && Rangee(barre)) Voiler(barre, true); else barre = IntPtr.Zero; if (fin == null) { fin = new DispatcherTimer(DispatcherPriority.Send); fin.Tick += delegate { Finir(); }; } } // deja ouverte : on s'en sert, on n'y touche pas
+                if (crochet == IntPtr.Zero) { if (!W32.IsWindow(w)) w = Trouver(); if (w != IntPtr.Zero && !W32.Voilee(w)) return; avant = W32.GetForegroundWindow(); crochet = W32.SetWinEventHook(0x8018, 0x8018, IntPtr.Zero, rappel, 0, 0, 0); if (crochet == IntPtr.Zero) return; Voiler(w, true); barre = Taches.Couverte ? IntPtr.Zero : W32.FindWindow("Shell_TrayWnd", null); if (barre != IntPtr.Zero && Rangee(barre)) Voiler(barre, true); else barre = IntPtr.Zero; if (fin == null) { fin = new DispatcherTimer(DispatcherPriority.Send); fin.Tick += delegate { Finir(); }; } } // deja ouverte : on s'en sert, on n'y touche pas
                 tours = patience = 0; Attendre(3000);
             }
             catch (Exception e) { Journal.Noter("garde", e); }

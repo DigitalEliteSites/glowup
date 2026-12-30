@@ -17,7 +17,7 @@ using System.Windows.Threading;
 
 namespace GlowUp
 {
-    class GalerieWidgets : Window
+    class GalerieWidgets : Vitre
     {
         const double L = 912, H = 372, Gauche = 206; const int M = Verre.Marge; static GalerieWidgets ouverte; static string dernier = "meteo"; const double Lv = L - Gauche - 1;
         readonly Grid tout = new Grid(); readonly TranslateTransform glisse = new TranslateTransform(); readonly StackPanel liste = new StackPanel { Margin = new Thickness(10, 0, 0, 0), Width = Gauche - 14 }; readonly StackPanel vues = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }; readonly TranslateTransform file = new TranslateTransform(); readonly Ressort defile = new Ressort(); double trop; readonly Points points = new Points(false) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 46) }; readonly StackPanel styles = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(Gauche + 14, 0, 0, 14), Height = 30 };
@@ -111,7 +111,7 @@ namespace GlowUp
 
         public static Border Pilule(string t, bool bleu)
         {
-            string a = bleu ? "#0A6CFF" : "#26FFFFFF", b = bleu ? "#2B82FF" : "#42FFFFFF"; var p = new Border { Height = 28, CornerRadius = new CornerRadius(14), Background = Dessin.B(a), Padding = new Thickness(15, 0, 15, 0), Child = new TextBlock { Text = t, FontSize = 12.5, FontWeight = bleu ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center } }; p.MouseEnter += delegate { p.Background = Dessin.B(b); }; p.MouseLeave += delegate { p.Background = Dessin.B(a); }; return p;
+            string a = bleu ? Ton.Code : "#26FFFFFF", b = bleu ? Ton.Code == "#0A7AFF" ? "#2B82FF" : a : "#42FFFFFF"; var p = new Border { Height = 28, CornerRadius = new CornerRadius(14), Background = Dessin.B(a), Padding = new Thickness(15, 0, 15, 0), Child = new TextBlock { Text = t, FontSize = 12.5, FontWeight = bleu ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center } }; p.MouseEnter += delegate { p.Background = Dessin.B(b); }; p.MouseLeave += delegate { p.Background = Dessin.B(a); }; return p;
         }
         public static BitmapSource Apercu(string type)
         {

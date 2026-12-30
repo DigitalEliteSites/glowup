@@ -2,7 +2,9 @@
 
 [Français](wallpapers.fr.md) · [Back to GlowUp](../README.md)
 
-Open them from the menu bar: **GlowUp menu ▸ Wallpaper…**
+Open them: right-click the desktop ▸ **Change Wallpaper…**
+
+![The GlowUp wallpaper gallery](en/gallery.webp)
 
 ## 1. The ones GlowUp paints
 

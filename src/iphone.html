@@ -86,6 +86,7 @@ textarea::placeholder{color:var(--gris);opacity:1}
 .scene{flex:1;min-height:0;display:grid;place-items:center;position:relative}
 .scene img,.scene video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-touch-callout:default}
 .scene .flou{filter:blur(14px);transition:opacity .2s}
+.original{position:absolute;right:12px;bottom:12px;background:#0009;color:#fff;border-radius:16px;padding:0 13px;min-height:32px;font-size:13px;font-weight:600}
 .pied{flex:none;padding:14px 16px calc(16px + var(--pied));max-width:560px;width:100%;margin:0 auto}
 .conseil{display:flex;align-items:center;gap:12px;margin:0 0 14px;font-size:16px;line-height:1.35}
 .conseil svg{width:30px;height:30px;flex:none;color:var(--bleu)}
@@ -156,7 +157,9 @@ textarea::placeholder{color:var(--gris);opacity:1}
 
 <script>
 "use strict";
-const PC={nom:"{{nom}}",port:"{{port}}",code:"{{code}}",adresse:"{{adresse}}",langue:"{{langue}}",mode:"{{mode}}",etat:"{{etat}}"};
+const PC={nom:"{{nom}}",port:"{{port}}",code:"{{code}}",adresse:"{{adresse}}",langue:"{{langue}}",mode:"{{mode}}",page:"{{edition}}",quand:{{quand}},etat:"{{etat}}"};
+/* L'iPhone garde cette page : elle s'ouvre tout de suite, meme si le PC dort. Alors ce qu'elle contient a vieilli : on redemande. */
+const FRAIS=Math.abs(Date.now()-PC.quand)<15000,NEUVE=()=>location.replace(location.pathname+"?"+Date.now()),RAJEUNIR=()=>fetch(location.pathname,{cache:"reload"}).catch(()=>{}).then(()=>location.replace(location.pathname));
 const FR=(navigator.language||PC.langue).toLowerCase().startsWith("fr"),APP=navigator.standalone===true||matchMedia("(display-mode:standalone)").matches;
 const fin=t=>t.replace(/« /g,"«\u00a0").replace(/ ([»:?!;])/g,"\u00a0$1"),T=(f,e)=>FR?fin(f):e,$=i=>document.getElementById(i);
 const EN={titre:"My PC",tout:"Ignore all",photos:"Send photos or videos",appareil:"Take a photo",fichier:"Send a file",texte:"Text and links",ecrire:"Paste or type here, it goes to the PC",envoyer:"Send",depuis:"From the PC",prendre:"Get what is copied on the PC",puis:"Tap here, then paste anywhere",vide:"To receive a file here, drop it on the PC’s island, in the phone bubble.",vite:"Even faster"};
@@ -231,6 +234,7 @@ function copier(t,b){const ok=poser(t),a=b.textContent;b.textContent=ok?T("Copi�
 let vue=null;
 /* le texte est demande des que le doigt se pose : quand il se leve, il est la, et l'iPhone accepte la copie sans second toucher */
 let avance=null;const demander=()=>{const a=avance={t:null,quand:Date.now()};a.fini=fetch("presse?page=1&texte=1",{cache:"no-store"}).then(async r=>{if(r.status===200)a.t=await r.text();}).catch(()=>{});return a;};
+document.addEventListener("paste",e=>{const f=e.clipboardData&&e.clipboardData.files;if(f&&f.length){e.preventDefault();ajouter(f);}});
 $("prendre").addEventListener("pointerdown",demander);
 $("prendre").addEventListener("click",async()=>{
   const a=avance&&Date.now()-avance.quand<1500?avance:demander();avance=null;if(a.t===null)await a.fini;if(a.t===null||!poser(a.t)){montrer();return;}
@@ -238,7 +242,7 @@ $("prendre").addEventListener("click",async()=>{
 });
 async function montrer(){
   const p=$("presse");p.hidden=false;p.textContent="…";if(vue){URL.revokeObjectURL(vue);vue=null;}const fermer=bouton(T("Fermer","Close"),"claire",()=>{p.hidden=true;p.textContent="";}),duo=el("div","duo");
-  try{const r=await fetch("presse?page=1");if(r.status===403||r.status===404){location.reload();return;}p.textContent="";
+  try{const r=await fetch("presse?page=1");if(r.status===403||r.status===404){NEUVE();return;}p.textContent="";
     if(r.status===204){if(!r.headers.get("X-Vide")){p.hidden=true;scrollTo({top:0,behavior:"smooth"});return;}p.append(el("p","aide",T("Rien n’est copié sur le PC en ce moment.","Nothing is copied on the PC right now.")));return;}
     if((r.headers.get("Content-Type")||"").startsWith("image/")){vue=URL.createObjectURL(await r.blob());const i=el("img","vue");i.src=vue;i.alt="";duo.append(fermer);p.append(i,el("p","aide",T("Appuie longtemps sur l’image pour la copier ou l’enregistrer.","Press and hold the picture to copy or save it.")),duo);duo.style.marginTop="12px";return;}
     const t=await r.text();duo.append(bouton(T("Copier","Copy"),"",b=>copier(t,b)));if(/^https?:\/\/\S+$/.test(t.trim()))duo.append(bouton(T("Ouvrir","Open"),"claire",()=>window.open(t.trim(),"_blank","noopener")));duo.append(fermer);p.append(el("p","lu",t),duo);
@@ -267,6 +271,8 @@ function offre(x){
   d.append(el("b","",x.nom),el("small","",poids(x.taille)));t.append(i,d);t.onclick=()=>x.genre!=="fichier"?regarder(x):/\.(pdf|txt)$/i.test(x.nom)?ouvrir(x,false):prendre(x);
   duo.append(x.genre==="image"?bouton(T("Enregistrer","Save"),"",()=>regarder(x)):bouton(T("Télécharger","Download"),"",()=>prendre(x)),bouton(T("Ignorer","Ignore"),"claire",()=>ignorer([x])));c.append(t,duo);return plier(c);
 }
+/* au-dela de 1,5 Mo, le PC prepare une image legere, aussi nette a l'ecran */
+const vite=x=>(x.taille>15e5&&!/\.(gif|hei[cf])$/i.test(x.nom)?"net/":"fichier/")+x.id+"/"+encodeURIComponent(x.nom);
 const chemin=x=>"/f/"+x.billet+"/"+encodeURIComponent(x.nom);
 async function ouvrir(x,garder){
   const u=chemin(x)+(garder?"?garder=1":"");if(!APP){const a=el("a");a.href=u;if(garder)a.download=x.nom;else a.target="_blank";document.body.append(a);a.click();a.remove();return;}
@@ -280,7 +286,8 @@ function regarder(x){
   const poser=()=>{
     const l=aVoir(),k=l.findIndex(y=>y.id===c.id);tenu=false;s.textContent="";p.textContent="";dessus.n.textContent=l.length>1?(k+1)+T(" sur "," of ")+l.length:c.nom;const u="fichier/"+c.id+"/"+encodeURIComponent(c.nom),k0=el("p","conseil"),dit=el("span"),duo=el("div","duo");
     if(c.genre==="image"){
-      const flou=el("img","flou"),g=el("img");flou.src="vignette/"+c.id;flou.alt="";g.alt=c.nom;g.decoding="async";g.style.opacity=0;g.onload=()=>{g.style.opacity=1;flou.style.opacity=0;};g.src=u;s.append(flou,g);
+      const flou=el("img","flou"),g=el("img");flou.src="vignette/"+c.id;flou.alt="";g.alt=c.nom;g.decoding="async";g.style.opacity=0;g.onload=()=>{g.style.opacity=1;flou.style.opacity=0;const n=l[(k+1)%l.length];if(n&&n!==c&&n.genre==="image")new Image().src=vite(n);};g.onerror=()=>{if(g.dataset.r!=="2"){g.dataset.r=(+g.dataset.r||0)+1;setTimeout(()=>{g.src=vite(c)+"?"+Date.now();},900);}else annoncer(T("Le PC ne répond pas","The PC is not answering"));};g.src=vite(c);s.append(flou,g);
+      if(vite(c)!==u){const o=el("button","original",T("Original · ","Original · ")+poids(c.taille));o.onclick=()=>{o.disabled=true;o.textContent=T("Un instant…","One moment…");const h=el("img");h.decoding="async";h.onload=()=>{g.src=h.src;o.textContent=T("Original ✓","Original ✓");};h.onerror=()=>{o.disabled=false;o.textContent=T("Réessayer","Try again");};h.src=u;};s.append(o);}
       k0.className="conseil presse";k0.innerHTML=dessin('<circle class="onde" cx="12" cy="8" r="6"/><path d="M9.6 13.6V8a1.9 1.9 0 0 1 3.8 0v4.2l3.9.9a2 2 0 0 1 1.5 2.3l-.7 4a2 2 0 0 1-2 1.7h-4a2 2 0 0 1-1.6-.8l-3.2-4.4a1.5 1.5 0 0 1 2.3-1.9Z"/>');dit.innerHTML=T("<b>Appuie longtemps sur la photo</b>, puis touche « Enregistrer dans Photos ».","<b>Press and hold the photo</b>, then tap “Save to Photos”.");
       /* le menu de l'iPhone interrompt l'appui : c'est le seul signe qu'il s'est ouvert */
       let t0=0;g.addEventListener("touchstart",()=>t0=Date.now(),{passive:true});g.addEventListener("touchcancel",()=>{if(Date.now()-t0>350)tenu=true;});
@@ -295,19 +302,22 @@ function regarder(x){
 
 /* ---------- quoi de neuf ? ---------- */
 function etat(oui){const e=$("etat");e.className="etat "+(oui?"oui":"non");e.lastChild.textContent=oui?T("Relié, sur ton Wi-Fi","Connected on your Wi-Fi"):T("PC introuvable : même Wi-Fi ?","PC not found: same Wi-Fi?");}
-let v=0,arret=null,preuve=null,raccourci=false;
+let v=0,arret=null,preuve=null,raccourci=false,presser=true,rates=0;
 function recevoir(j){
-  etat(true);if(j.v===v)return;v=j.v;offres=j.depots;const ids=new Set(offres.map(x=>x.id));for(const [id,x] of attendus)if(!ids.has(id)){attendus.delete(id);if(!partis.has(id)){if(dessus&&x.genre==="film")history.back();annoncer(T("Téléchargé, je l’enlève d’ici","Downloaded, removed from here"),T("Remettre","Put back"),()=>poster("remettre?id="+id));}}
+  etat(true);if(j.page&&PC.page&&j.page!==PC.page&&!dessus&&!encours&&!lots.length&&!mot.value&&!sessionStorage.getItem("page"+j.page)){sessionStorage.setItem("page"+j.page,1);RAJEUNIR();return;}if(j.v===v)return;v=j.v;offres=j.depots;const ids=new Set(offres.map(x=>x.id));for(const [id,x] of attendus)if(!ids.has(id)){attendus.delete(id);if(!partis.has(id)){if(dessus&&x.genre==="film")history.back();annoncer(T("Téléchargé, je l’enlève d’ici","Downloaded, removed from here"),T("Remettre","Put back"),()=>poster("remettre?id="+id));}}
   ranger();if(j.raccourci!==raccourci){raccourci=j.raccourci;sommaire();if(preuve)preuve();}
 }
 async function veiller(){
   while(true){
     await visible();
-    try{arret=new AbortController();const r=await fetch("attendre?v="+v,{signal:arret.signal,cache:"no-store"});if(r.status===403||r.status===404){location.reload();return;}if(!r.ok)throw 0;recevoir(await r.json());}
-    catch(e){if(e&&e.name==="AbortError")continue;etat(false);await dort(1500);}
+    const a=arret=new AbortController(),vif=presser;presser=false;a.garde=setTimeout(()=>{a.long=true;a.abort();},vif?3500:31000);
+    try{const r=await fetch("attendre?v="+v+(vif?"&vite=1":""),{signal:a.signal,cache:"no-store"});if(r.status===403||r.status===404){NEUVE();return;}if(!r.ok)throw 0;const j=await r.json();clearTimeout(a.garde);rates=0;recevoir(j);}
+    catch(e){clearTimeout(a.garde);presser=true;if(e&&e.name==="AbortError"&&(!a.long||!vif))continue;if(++rates>1)etat(false);if(rates===4)ailleurs();await dort(rates<3?350:1500);}
   }
 }
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&arret)arret.abort();});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&arret){presser=true;rates=0;arret.abort();}});
+/* Le PC a change d'adresse sur le Wi-Fi : son nom, lui, ne change pas. */
+function ailleurs(){if(!cote||location.hostname.endsWith(".local"))return;const n="http://"+cote+":"+PC.port;fetch(n+"/ping",{cache:"no-store"}).then(r=>{if(r.ok)location.replace(n+"/"+PC.code+"/");}).catch(()=>{});}
 
 /* ---------- les explications ---------- */
 const D={partager:'<path d="M12 14.6V3.4M8.2 6.8 12 3l3.8 3.8M8 10H6.6A1.9 1.9 0 0 0 4.7 12v7.1A1.9 1.9 0 0 0 6.6 21h10.8a1.9 1.9 0 0 0 1.9-1.9V12a1.9 1.9 0 0 0-1.9-1.9H16"/>',plusCarre:'<rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4.4"/><path d="M12 8.2v7.6M8.2 12h7.6"/>',plus:'<path d="M12 4.6v14.8M4.6 12h14.8"/>',copie:'<rect x="8.4" y="8.4" width="12" height="12" rx="2.6"/><path d="M15.6 5.4V5A1.9 1.9 0 0 0 13.700 3.100H5A1.900 1.900 0 0 0 3.100 5v8.700A1.900 1.900 0 0 0 5 15.600h.4"/>',loupe:'<circle cx="10.600" cy="10.600" r="6.600"/><path d="m15.600 15.600 4.800 4.800"/>',fleche:'<circle cx="12" cy="12" r="8.800"/><path d="m8.400 10.400 3.600 3.600 3.600-3.600"/>',fichier:'<path d="M7 2.800h6.600L19 8.200V19a2.200 2.200 0 0 1-2.200 2.200H7A2.200 2.200 0 0 1 4.800 19V5A2.200 2.200 0 0 1 7 2.800Z"/><path d="M13.400 3v5.400h5.400"/>',info:'<circle cx="12" cy="12" r="8.800"/><path d="M12 11.200v5M12 7.800v.1"/>',presse:'<rect x="5" y="4.400" width="14" height="16.800" rx="2.600"/><path d="M9 4.400V3.600A1 1 0 0 1 10 2.600h4a1 1 0 0 1 1 1v.8a1.300 1.300 0 0 1-1.300 1.300h-3.400A1.300 1.300 0 0 1 9 4.400ZM8.600 11h6.800M8.600 15h4.600"/>',crayon:'<path d="M4.400 19.600 5.400 15 16 4.400a2.200 2.200 0 0 1 3.200 0l.4.4a2.200 2.200 0 0 1 0 3.200L9 18.600Z"/>',reglages:'<circle cx="12" cy="12" r="3.200"/><path d="M12 2.800v2.600M12 18.600v2.600M2.800 12h2.600M18.600 12h2.600M5.500 5.500l1.800 1.800M16.700 16.700l1.800 1.800M5.500 18.500l1.800-1.800M16.700 7.300l1.800-1.800"/>',dos:'<rect x="6" y="2.800" width="12" height="18.400" rx="3.200"/><circle cx="12" cy="12" r="1.200" fill="currentColor"/><circle cx="12" cy="12" r="3.600"/>',coche:'<circle cx="12" cy="12" r="8.800"/><path d="m8.200 12.200 2.700 2.700 5-5.400"/>'};
@@ -357,7 +367,7 @@ function expliquer(x){
 
 if(PC.mode==="relier")relier();
 else if(PC.mode==="perdu")seul(T("Ce lien ne marche plus","This link no longer works"),T("Sur le PC, clique sur l’îlot en haut de l’écran, puis sur la bulle téléphone et « Voir le code ». Vise-le avec l’appareil photo de l’iPhone.","On the PC, click the island at the top of the screen, then the phone bubble and “Show code”. Point the iPhone camera at it."));
-else{$("app").hidden=false;sommaire();if(PC.etat&&PC.etat.depots)recevoir(PC.etat);veiller();}
+else{$("app").hidden=false;sommaire();if(FRAIS&&PC.etat&&PC.etat.depots)recevoir(PC.etat);else $("etat").lastChild.textContent=T("Je cherche ton PC…","Looking for your PC…");veiller();}
 </script>
 </body>
 </html>

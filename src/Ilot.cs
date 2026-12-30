@@ -1,4 +1,4 @@
-// GlowUp, Dynamic Island : l'autre style de l'encoche, d'apres le MacBook Pro 2026. Une petite capsule qui flotte dans la barre ; elle s'allonge pour la musique,
+﻿// GlowUp, Dynamic Island : l'autre style de l'encoche, d'apres le MacBook Pro 2026. Une petite capsule qui flotte dans la barre ; elle s'allonge pour la musique,
 // grossit pour le volume et la luminosite, devient un lecteur quand on clique, avale le pointeur qui passe dessous, et la recherche en sort. C# 5 / WPF.
 // Les cotes viennent des images d'Apple et de photos de la machine, en points, puis a l'echelle de l'ecran. Le reste (musique, voyants, etagere) est commun avec Encoche.cs.
 using System;
@@ -35,7 +35,8 @@ namespace GlowUp
     {
         static readonly double[] gabarit = { .42, .72, .96, 1, .78, .45 }; static readonly Random al = new Random(); readonly double[] v = new double[6]; readonly double l, pas; readonly Brush c;
         public Vagues(double largeur, double ecart, double haut, Brush couleur, bool joue) { l = largeur; pas = ecart; c = couleur; Width = 5 * pas + l; Height = haut; IsHitTestVisible = false; for (int i = 0; i < 6; i++) v[i] = joue ? .85 : 0; }
-        public void Battre() { for (int i = 0; i < 6; i++) v[i] = .3 + .7 * al.NextDouble(); InvalidateVisual(); }
+        bool calme; public void Calmer(bool oui) { calme = oui; Battre(); }
+        public void Battre() { for (int i = 0; i < 6; i++) v[i] = calme ? .16 : .3 + .7 * al.NextDouble(); InvalidateVisual(); }
         protected override void OnRender(DrawingContext d) { for (int i = 0; i < 6; i++) { double a = Math.Max(l, 2 * Math.Round(Height * gabarit[i] * v[i] / 2)); d.DrawRoundedRectangle(c, null, new Rect(i * pas, (Height - a) / 2, l, a), l / 2, l / 2); } }
     }
 
@@ -50,9 +51,8 @@ namespace GlowUp
         double Haut { get { return ile && niveau ? 2 * Math.Round(43 * Z) : H0; } }
         const double Retour = .16; // en se refermant, la capsule rebondit moins : elle reste assez large pour ce qu'elle porte
         double Rayon { get { return (ouverte ? 30 : 43) * Z; } }
-        double HauteurIle { get { return onglet == "minuteur" ? (Minuteur ? 86 : 100) : 147 + (Rangee ? 32 : 0); } }
+        double HauteurIle { get { return onglet == "minuteur" ? (Minuteur ? 86 : 110) : 147 + (Rangee ? 32 : 0); } }
         double Ecart(int rang) { return ile ? (rang == 0 ? -.02 : -.24) * L0 : rang == 0 ? 15 : 26; } // les voyants : a droite de l'objectif sur l'encoche, a sa gauche dans l'ilot
-        bool Double { get { return ile && Musical && Minuteur; } }
         bool Raccord { get { return Musical && !niveau && annonce == null && !cede && !Transfere; } } // la pochette de la capsule devient celle du lecteur
         void Fixer(double l, double h)
         {
@@ -65,7 +65,7 @@ namespace GlowUp
         FrameworkElement mPochette, mVagues, mReste; string vu;
         void Amenager()
         {
-            racine.Children.Insert(0, pont); racine.Children.Insert(1, chapelet); racine.Children.Add(bulle); racine.Children.Add(trou); bulle.MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Ouvrir("minuteur"); }; trou.MouseEnter += delegate(object o, MouseEventArgs e) { Avaler(e.GetPosition(racine)); }; trou.MouseLeave += delegate { if (fleche != null) fleche.Visibility = Visibility.Collapsed; }; Percer(false);
+            racine.Children.Insert(0, pont); racine.Children.Insert(1, chapelet); racine.Children.Insert(2, bulle); racine.Children.Add(trou); bulle.MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; survol.Stop(); }; bulle.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Chronometrer(); }; bulle.MouseEnter += delegate { survol.Stop(); retrait.Stop(); Devoiler(true); }; bulle.MouseLeave += delegate { retrait.Start(); if (IsMouseOver && !ouverte && (!ile || Reglages.Lire("ilotsurvol", false))) survol.Start(); }; retrait.Tick += delegate { retrait.Stop(); if (!bulle.IsMouseOver) Devoiler(false); }; trou.MouseEnter += delegate(object o, MouseEventArgs e) { Avaler(e.GetPosition(racine)); }; trou.MouseLeave += delegate { if (fleche != null) fleche.Visibility = Visibility.Collapsed; }; Percer(false);
         }
         // Place l'objectif et les voyants. Sur la machine d'Apple l'objectif est decale a droite dans l'ilot, et presque invisible.
         void Percer(bool anime)
@@ -78,7 +78,7 @@ namespace GlowUp
         // L'encoche rentre dans le bord et l'ilot s'en detache, ou l'inverse.
         void Muer()
         {
-            suspendu = 0; onglet = "accueil"; vu = null; Ranger(); if (ouverte) { ouverte = false; clos = DateTime.Now; rafraichir = null; ecoule = reste = null; rang = null; ouvert.Visibility = Visibility.Collapsed; ouvert.Children.Clear(); } Voir(bref, 1); if (ligne) Lancer(); Tailler(); if (!ile) { Buller(); bref.VerticalAlignment = VerticalAlignment.Top; } Percer(true); Abreger(); if (!ile) Eclore(bref, 230, 200); Reposer(480); Barre.Encocher();
+            suspendu = 0; onglet = "accueil"; vu = null; Ranger(); if (ouverte) { ouverte = false; clos = DateTime.Now; rafraichir = null; ecoule = reste = null; rang = null; ouvert.Visibility = Visibility.Collapsed; ouvert.Children.Clear(); } Voir(bref, 1); if (ligne) Lancer(); Tailler(); bullee = false; bulle.Visibility = Visibility.Collapsed; if (!ile) bref.VerticalAlignment = VerticalAlignment.Top; Percer(true); Abreger(); if (!ile) Eclore(bref, 230, 200); Reposer(480); Barre.Encocher();
         }
         public static void Alterner() { Reglages.Ecrire("encocheforme", Choisie ? "encoche" : "ilot"); Appliquer(); }
         static IEnumerable<Article> OptionsIle()
@@ -91,8 +91,15 @@ namespace GlowUp
         {
             foreach (int m in new[] { 1, 5, 10, 15, 25, 45 }) { int n = m; yield return Article.De(n + Tr._(" min"), delegate { if (Moi != null) Moi.Partir(n); }); } if (Moi != null && Moi.Minuteur) { yield return Article.Sep; yield return Article.De(Tr._("Arrêter"), delegate { if (Moi != null) Moi.Partir(0); }); }
         }
-        public static void Minuter(int minutes) { if (Moi != null) Moi.Partir(minutes); else Barre.Ouvrir("ms-clock:timer"); }
-        void Partir(int minutes)
+        // La duree choisie la derniere fois ; le bouton qui lance celle de la reglette ; et l'ouverture depuis le centre de controle.
+        static int Derniere { get { int n; return int.TryParse(Reglages.Texte("minuteurmin", "15"), out n) && n > 0 && n <= Reglette.Max ? n : 15; } }
+        Border Depart(Reglette r, double l, double ht, double t)
+        {
+            var b = new Border { Width = l, Height = ht, CornerRadius = new CornerRadius(ht / 2), Background = Dessin.B("#47FF9F0A"), Cursor = Cursors.Hand, Child = new TextBlock { Text = Tr._("Démarrer"), FontSize = t, FontWeight = FontWeights.SemiBold, Foreground = Dessin.B("#FF9F0A"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 1) } }; Ui.Grossir(b, b, 1.04); b.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; int m = r.Minutes; if (m != Derniere) Reglages.Ecrire("minuteurmin", m.ToString()); Partir(m); }; return b;
+        }
+        public static void Chronometrer() { if (Moi == null || Moi.ferme || !Barre.EncocheVisible) { Agenda.Minuter(); return; } if (Moi.ile) { Moi.Ouvrir("minuteur"); return; } Moi.droite = "minuteur"; Moi.Ouvrir("accueil"); }
+        public static void Minuter(double minutes) { if (Moi != null) Moi.Partir(minutes); else Agenda.Compter(minutes); }
+        void Partir(double minutes)
         {
             suspendu = 0; dureeMinuteur = minutes * 60; finMinuteur = minutes == 0 ? DateTime.MinValue : DateTime.Now.AddMinutes(minutes); if (ouverte) { Remplir(); Ajuster(260); } else if (!niveau && !cede && annonce == null) { Abreger(); Reposer(340); }
         }
@@ -117,7 +124,9 @@ namespace GlowUp
         // --- la recherche sort de l'ilot, puis y rentre : pendant ce temps il lui laisse la place ---
         public void Ceder() { if (ouverte) Fermer(); cede = true; bref.BeginAnimation(OpacityProperty, Ui.Anim(bref.Opacity, 0, 80)); Buller(); Creuser(); }
         public void Rentrer(double l, double h) { if (!cede) return; Fixer(l, h); }
-        public void Relacher() { if (!cede) return; cede = false; vu = null; if (ferme) return; Abreger(); Reposer(300); if (attendue) { attendue = false; if (venue != null) { montre = "f"; Ouvrir("arrivee"); Tenir(6000); } } }
+        public void Relacher() { if (!cede) return; cede = false; vu = null; if (ferme) return; Abreger(); Reposer(300); Rattraper(); }
+        public void Rattraper() { if (!attendue || ferme) return; attendue = false; if (venue != null) { montre = "f"; Ouvrir("arrivee"); Tenir(6000); } } // un fichier est arrive pendant que la place etait prise
+        public bool Etendue { get { return ouverte; } }
 
         static void Voir(UIElement e, double v) { e.BeginAnimation(OpacityProperty, null); e.Opacity = v; }
         // Le contenu n'apparait qu'une fois la capsule assez grande pour lui.
@@ -130,8 +139,8 @@ namespace GlowUp
         SigneNiveau iSigne; double iTaille;
         void Resumer()
         {
-            vague = null; jaugeTr = null; Buller(); Creuser(); bref.Width = Largeur; bref.Height = Haut; bref.VerticalAlignment = VerticalAlignment.Top; bref.HorizontalAlignment = HorizontalAlignment.Center; bref.IsHitTestVisible = false; if (cede) return;
-            string quoi = niveau ? "niveau" : annonce != null ? "annonce" : Transfere ? "transfert" : Musical ? "musique" : Minuteur ? "minuteur" : ""; bool neuf = quoi != vu; vu = quoi; if (neuf && !ouverte && !essai) Eclore(bref, 130, 170);
+            vague = null; jaugeTr = null; Creuser(); bref.Width = Largeur; bref.Height = Haut; bref.VerticalAlignment = VerticalAlignment.Top; bref.HorizontalAlignment = HorizontalAlignment.Center; bref.IsHitTestVisible = false; if (cede) return;
+            string quoi = niveau ? "niveau" : annonce != null ? "annonce" : Transfere ? "transfert" : Musical ? "musique" : ""; bool neuf = quoi != vu; vu = quoi; if (neuf && !ouverte && !essai) { Eclore(bref, 130, 170); if (quoi != "") Aviver(); }
             if (niveau)
             {
                 double t = Math.Round(34 * Z), l = Math.Round(227 * Z / 16) * 16; if (iSigne == null || iTaille != t) { iSigne = new SigneNiveau(t, Brushes.Black) { HorizontalAlignment = HorizontalAlignment.Left }; iTaille = t; } iSigne.Margin = new Thickness(Math.Round(21 * Z), 0, 0, 0); iSigne.Montrer(nNom, nv, nEteint); bref.Children.Add(iSigne);
@@ -140,21 +149,10 @@ namespace GlowUp
             if (annonce != null) { bref.Children.Add(annonce); return; } if (Transfere) { Capsuler(); return; }
             if (Musical)
             {
-                double t = Math.Round(H0 * .64); var p = Pochette(t, t * .26); p.HorizontalAlignment = HorizontalAlignment.Left; p.VerticalAlignment = VerticalAlignment.Center; p.Margin = new Thickness(7, 0, 0, 0); bref.Children.Add(p); vague = new Vagues(1, 2, 10, Teinte(), true) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; bref.Children.Add(vague); if (!essai) ondes.Start(); return;
+                double t = Math.Round(H0 * .64); var p = Pochette(t, t * .26); p.HorizontalAlignment = HorizontalAlignment.Left; p.VerticalAlignment = VerticalAlignment.Center; p.Margin = new Thickness(7, 0, 0, 0); Changer(p); bref.Children.Add(p); vague = new Vagues(1, 2, 10, Teinte(), true) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; bref.Children.Add(vague); if (!essai) ondes.Start(); return;
             }
-            if (!Minuteur) return; bref.Children.Add(new Sym("minuteur", 14, Dessin.B("#FF9F0A")) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 0, 0, 0) }); compte = new TextBlock { Foreground = Dessin.B("#FF9F0A"), FontSize = 11, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 1), Text = Duree(finMinuteur - DateTime.Now) }; bref.Children.Add(compte);
         }
-        // Musique et minuteur en meme temps : la seconde activite se detache en une petite bulle, comme sur l'iPhone.
-        void Buller()
-        {
-            bool oui = Double && !ouverte && !niveau && !cede && annonce == null && !Transfere; if (oui)
-            {
-                bulle.Width = bulle.Height = H0; bulle.Margin = new Thickness(Corps + 10 + H0, T0, 0, 0); if (cercle == null) { bulle.Children.Add(new Ellipse { Fill = Brushes.Black }); cercle = new Path { Stroke = Dessin.B("#FF9F0A"), StrokeThickness = 2.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, IsHitTestVisible = false }; bulle.Children.Add(new Ellipse { Stroke = Dessin.B("#4DFF9F0A"), StrokeThickness = 2.2, Margin = new Thickness(5), IsHitTestVisible = false }); var v = new Canvas { IsHitTestVisible = false }; v.Children.Add(cercle); bulle.Children.Add(v); } Cerner();
-            }
-            if (oui == bullee) return; bullee = oui; if (essai) { bulle.Visibility = oui ? Visibility.Visible : Visibility.Collapsed; return; } if (oui) bulle.Visibility = Visibility.Visible; var z = new ScaleTransform(1, 1); var t = new TranslateTransform(); var g = new TransformGroup(); g.Children.Add(z); g.Children.Add(t); bulle.RenderTransformOrigin = new Point(.5, .5); bulle.RenderTransform = g;
-            var a = Ui.Anim(oui ? -(H0 + 5) : 0, oui ? 0 : -(H0 + 5), oui ? 460 : 180); if (oui) a.EasingFunction = new BackEase { Amplitude = .45, EasingMode = EasingMode.EaseOut }; else a.Completed += delegate { if (!bullee) bulle.Visibility = Visibility.Collapsed; }; t.BeginAnimation(TranslateTransform.XProperty, a); var b = Ui.Anim(oui ? .5 : 1, oui ? 1 : .5, oui ? 380 : 180); z.BeginAnimation(ScaleTransform.ScaleXProperty, b); z.BeginAnimation(ScaleTransform.ScaleYProperty, b);
-        }
-        void Cerner() { Arc(cercle, 5, 5, H0 - 10, 2.2, dureeMinuteur <= 0 ? 1 : (finMinuteur - DateTime.Now).TotalSeconds / dureeMinuteur); }
+        void Cerner() { Arc(cercle, 4.5, 4.5, bH - 9, 2.2, dureeMinuteur <= 0 ? 1 : (finMinuteur - DateTime.Now).TotalSeconds / dureeMinuteur); }
 
         // La couleur des barres : celle qui domine dans la pochette, eclaircie pour rester lisible sur du noir.
         BitmapSource teintee; Brush teinte;
@@ -174,12 +172,12 @@ namespace GlowUp
         static TextBlock Ligne(string t, double s, FontWeight p, string couleur, double l) { var b = Mot(t, s, p, couleur, l); b.Height = 18; b.LineHeight = 18; b.LineStackingStrategy = LineStackingStrategy.BlockLineHeight; return b; }
         void Lecteur(Canvas c)
         {
-            const double B = 178; var d = Poser(c, new Canvas { Width = LO, Height = HB }, 0, 0); piste = B; var po = Pochette(48, 10); Poser(c, po, 15.5, 15.5); bool joue = morceau.Joue; if (morceau.Source != null) { po.Cursor = Cursors.Hand; po.MouseLeftButtonUp += delegate { Barre.Ouvrir("explorer.exe", "shell:AppsFolder\\" + morceau.Source); }; }
-            Defiler(d, morceau.Titre, 13.5, FontWeights.SemiBold, "#FFFFFF", 31); Defiler(d, morceau.Artiste, 13, FontWeights.Normal, "#99FFFFFF", 46.5);
+            const double B = 178; var ton = Teinte() as SolidColorBrush; if (ton != null && morceau.Image != null) { var k = ton.Color; Func<byte, double, GradientStop> a = (f, o) => new GradientStop(Color.FromArgb(f, k.R, k.G, k.B), o); Poser(c, new Rectangle { Width = LO, Height = HO, IsHitTestVisible = false, Fill = new RadialGradientBrush(new GradientStopCollection { a(74, 0), a(26, .5), a(0, 1) }) { MappingMode = BrushMappingMode.Absolute, Center = new Point(40, 40), GradientOrigin = new Point(40, 40), RadiusX = 200, RadiusY = 118 } }, 0, 0); } /* la pochette eclaire doucement le noir autour d'elle */ var d = Poser(c, new Canvas { Width = LO, Height = HB }, 0, 0); piste = B; var po = Pochette(48, 10); Poser(c, po, 15.5, 15.5); bool joue = morceau.Joue; if (morceau.Source != null) { po.Cursor = Cursors.Hand; po.MouseLeftButtonUp += delegate { Barre.Ouvrir("explorer.exe", "shell:AppsFolder\\" + morceau.Source); }; }
+            bool mots = Chante; Defiler(d, morceau.Titre, 13.5, FontWeights.SemiBold, "#FFFFFF", mots ? 14.5 : 31); Defiler(d, morceau.Artiste, mots ? 12 : 13, FontWeights.Normal, "#99FFFFFF", mots ? 30 : 46.5); if (mots) Chanter(d, 73.5, 46.5, 158, 12.5);
             vague = Poser(c, new Vagues(2, 3.2, 12, Teinte(), joue), 241, 34); mPochette = po; mVagues = vague; mReste = d; if (joue && !essai) ondes.Start();
-            Poser(d, new Border { Width = B, Height = 4.6, CornerRadius = new CornerRadius(2.3), Background = Dessin.B("#24FFFFFF") }, 48.5, 80.7); if (dureeMs > 0) { avancee = Poser(d, new Border { Width = 0, Height = 4.6, CornerRadius = new CornerRadius(2.3), Background = Dessin.B("#A6FFFFFF") }, 48.5, 80.7); ecoule = Poser(d, Ligne("", 10.5, FontWeights.Medium, "#99FFFFFF", 38), 15, 74); reste = Poser(d, Ligne("", 10.5, FontWeights.Medium, "#99FFFFFF", 42), 218, 74); reste.TextAlignment = TextAlignment.Right; Avancer(); }
+            Poser(d, new Border { Width = B, Height = 4.6, CornerRadius = new CornerRadius(2.3), Background = Dessin.B("#24FFFFFF") }, 48.5, 80.7); if (dureeMs > 0) { avancee = Poser(d, new Border { Width = 0, Height = 4.6, CornerRadius = new CornerRadius(2.3), Background = Dessin.B("#A6FFFFFF") }, 48.5, 80.7); ecoule = Poser(d, Ligne("", 10.5, FontWeights.Medium, "#99FFFFFF", 38), 15, 74); reste = Poser(d, Ligne("", 10.5, FontWeights.Medium, "#99FFFFFF", 42), 218, 74); reste.TextAlignment = TextAlignment.Right; Avancer(); Avancer_(d, 48.5, 80.7, B); }
             double x = 137.5 - 72 - 26; foreach (var q in new[] { "recul", joue ? "pauselarge" : "lecture", "avance" }) { string k = q; bool m = q == "pauselarge" || q == "lecture"; var b = new Border { Width = 52, Height = 40, CornerRadius = new CornerRadius(14), Background = Brushes.Transparent, Child = new Sym(q, m ? 37 : 30, Dessin.B("#EBEBEF")) }; Ui.Grossir(b, (FrameworkElement)b.Child, 1.12); b.MouseLeftButtonUp += delegate { Commander(k, m ? (Sym)b.Child : null); }; Poser(d, b, x, 98); x += 72; }
-            Relier(d);
+            Sortir(d, 229, 101); Relier(d);
         }
         // Ce qui est connecte en ce moment, sous la musique.
         void Relier(Canvas d) { if (!Rangee) return; var g = Poser(d, new Grid { Width = 243, Height = 26 }, 16, 142); rang = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center }; g.Children.Add(rang); RemplirRang(); }
@@ -215,10 +213,10 @@ namespace GlowUp
         {
             if (!Minuteur)
             {
-                Poser(c, new Sym("minuteur", 16, Dessin.B("#FF9F0A")), 18, 25); Poser(c, Ligne(Tr._("Minuteur"), 13.5, FontWeights.SemiBold, "#FFFFFF", 0), 40, 24); double x = 18; foreach (int m in new[] { 1, 5, 10, 15, 25, 45 }) { int n = m; var b = Puce(m + "′", 36); b.Height = 30; b.CornerRadius = new CornerRadius(15); ((TextBlock)b.Child).FontSize = 12.5; b.ToolTip = m + Tr._(" min"); b.MouseLeftButtonUp += delegate { Partir(n); }; Poser(c, b, x, 54); x += 40.6; } return;
+                var lu = Mot(Derniere + ":00", 33, FontWeights.Normal, "#FF9F0A", 141); lu.FontFamily = Police.Titre; lu.TextAlignment = TextAlignment.Right; Poser(c, lu, 116, 59); var regle = new Reglette(247, Derniere) { Change = delegate(int m) { lu.Text = m + ":00"; } }; Poser(c, regle, 14, 15); Poser(c, Depart(regle, 104, 34, 13), 16, 63); return;
             }
-            var p = Rond(suspendu > 0 ? "lecture" : "pause", "#FF9F0A", "#4DFF9F0A", 23); p.MouseLeftButtonUp += delegate { if (suspendu > 0) { finMinuteur = DateTime.Now.AddSeconds(suspendu); suspendu = 0; } else suspendu = Math.Max(1, (finMinuteur - DateTime.Now).TotalSeconds); Remplir(); }; Poser(c, p, 17, 25); var s = Rond("croix", "#FFFFFF", "#38FFFFFF", 23); s.MouseLeftButtonUp += delegate { Partir(0); Fermer(); }; Poser(c, s, 68, 25);
-            var r = finMinuteur - DateTime.Now; compte = Mot(Duree(r), 33, FontWeights.Normal, "#FF9F0A", 0); compte.FontFamily = Police.Titre; var l = Mot(r.TotalMinutes >= 100 ? "" : Tr._("Minuteur"), 12, FontWeights.Medium, "#FF9F0A", 0); l.VerticalAlignment = VerticalAlignment.Bottom; l.Margin = new Thickness(0, 0, 7, 7); var g = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Right }; g.Children.Add(l); g.Children.Add(compte); Poser(c, new Grid { Width = 141, Height = 44, Children = { g } }, 116, 25); g.VerticalAlignment = VerticalAlignment.Center;
+            var p = Rond(suspendu > 0 ? "lecture" : "pause", "#FF9F0A", "#4DFF9F0A", 23); p.MouseLeftButtonUp += delegate { if (suspendu > 0) { finMinuteur = DateTime.Now.AddSeconds(suspendu); suspendu = 0; } else suspendu = Math.Max(1, (finMinuteur - DateTime.Now).TotalSeconds); Remplir(); }; Poser(c, p, 14, 25); var s = Rond("croix", "#FFFFFF", "#38FFFFFF", 23); s.MouseLeftButtonUp += delegate { Partir(0); Fermer(); }; Poser(c, s, 62, 25);
+            var r = finMinuteur - DateTime.Now; compte = new Compteur(33, FontWeights.Normal, Dessin.B("#FF9F0A"), Police.Titre, Duree(r)); var l = Mot(r.TotalMinutes >= 60 ? "" : Tr._("Minuteur"), 11, FontWeights.Medium, "#FF9F0A", 0); l.VerticalAlignment = VerticalAlignment.Bottom; l.Margin = new Thickness(0, 0, 5, 7); var g = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight, HorizontalAlignment = HorizontalAlignment.Right }; g.Children.Add(l); g.Children.Add(compte); Poser(c, new Grid { Width = 148, Height = 44, Children = { g } }, 109, 25); g.VerticalAlignment = VerticalAlignment.Center;
         }
         static Border Rond(string signe, string trait, string fond, double t) { var b = new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(22), Background = Dessin.B(fond), Child = new Sym(signe, t, Dessin.B(trait)) }; Ui.Grossir(b, b, 1.06); return b; }
 
@@ -227,7 +225,7 @@ namespace GlowUp
         {
             foreach (var n in new[] { "", "petite", "grande" }) { string t = n == "" ? "moyenne" : n; ajoute(false, delegate(Encoche e) { Reglages.Provisoire("ilottaille", t); e.Relire(); e.Percer(false); e.Abreger(); }); ajoute(true, delegate(Encoche e) { joue(e); e.Abreger(); }); } Reglages.Provisoire("ilottaille", "moyenne");
             ajoute(false, delegate(Encoche e) { e.Percer(false); e.vert.Montrer(true, e.Ecart(0), false); }); ajoute(true, delegate(Encoche e) { joue(e); e.Abreger(); e.vert.Montrer(true, e.Ecart(0), false); e.orange.Montrer(true, e.Ecart(1), false); });
-            ajoute(false, delegate(Encoche e) { e.finMinuteur = DateTime.Now.AddMinutes(12.2); e.Abreger(); }); ajoute(true, delegate(Encoche e) { joue(e); e.dureeMinuteur = 900; e.finMinuteur = DateTime.Now.AddMinutes(10); e.Abreger(); });
+            ajoute(false, delegate(Encoche e) { e.dureeMinuteur = 900; e.finMinuteur = DateTime.Now.AddMinutes(12.2); e.Abreger(); }); ajoute(true, delegate(Encoche e) { joue(e); e.dureeMinuteur = 900; e.finMinuteur = DateTime.Now.AddMinutes(10); e.Abreger(); });
             ajoute(false, delegate(Encoche e) { e.Annoncer(null, Tr._("En charge"), Tr.Pour(86), "#30D158", true); }); ajoute(true, delegate(Encoche e) { e.Annoncer("ecouteurs", "Aurora Buds", Tr.Pour(80), "#30D158", false); });
             ajoute(false, delegate(Encoche e) { e.Niveau("hp", .5625, false); }); ajoute(true, delegate(Encoche e) { e.Niveau("soleil", .75, false); }); ajoute(false, delegate(Encoche e) { e.Niveau("hp", .3, true); }); ajoute(true, delegate(Encoche e) { e.Niveau("ecouteurs", .4, false); });
             ajoute(false, delegate(Encoche e) { joue(e); e.ligne = false; e.Ouvrir("accueil"); }); ajoute(true, delegate(Encoche e) { joue(e); e.Ouvrir("accueil"); }); ajoute(false, delegate(Encoche e) { e.dureeMinuteur = 900; e.finMinuteur = DateTime.Now.AddMinutes(12.2); e.Ouvrir("minuteur"); }); ajoute(true, delegate(Encoche e) { e.Ouvrir("minuteur"); });

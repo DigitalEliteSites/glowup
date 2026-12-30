@@ -67,7 +67,8 @@ namespace GlowUp
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);
         [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
         [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(int a, int b, StringBuilder c, int d);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(int a, int b, StringBuilder c, int d); [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool Demander(int a, int b, out int c, int d);
+        static int lecteurVu, lecteur; public static bool LecteurEcran { get { int n = Environment.TickCount; if (lecteurVu == 0 || n - lecteurVu > 3000) { int v; lecteur = Demander(0x46, 0, out v, 0) ? v : 0; lecteurVu = n | 1; } return lecteur != 0; } } // Narrateur, NVDA...
 
         public static string Classe(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
         public static string Titre(IntPtr h) { var s = new StringBuilder(256); GetWindowText(h, s, 256); return s.ToString(); }
@@ -175,9 +176,12 @@ namespace GlowUp
 
         public static RenderTargetBitmap Rendu(FrameworkElement e, int w, int h)
         {
-            e.Measure(new Size(w, h)); e.Arrange(new Rect(0, 0, w, h)); e.UpdateLayout();
-            var r = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); r.Render(e); return r;
+            e.Measure(new Size(w, h)); e.Arrange(new Rect(0, 0, w, h)); e.UpdateLayout(); if (Net != 1) { Affiner(e); e.UpdateLayout(); }
+            var r = new RenderTargetBitmap((int)(w * Net), (int)(h * Net), 96 * Net, 96 * Net, PixelFormats.Pbgra32); r.Render(e); return r;
         }
+        // Des lettres faites pour l'ecran, agrandies, seraient crantees.
+        public static void Affiner(DependencyObject e) { if (e is UIElement && TextOptions.GetTextFormattingMode(e) == TextFormattingMode.Display) TextOptions.SetTextFormattingMode(e, TextFormattingMode.Ideal); for (int i = 0; i < VisualTreeHelper.GetChildrenCount(e); i++) Affiner(VisualTreeHelper.GetChild(e, i)); }
+        public static double Net = 1; // les apercus en double finesse, pour les images du depot : GLOWUP_NET=2
 
         public static string CheminFond { get { return Fonds.Chemin; } }
 
@@ -188,6 +192,18 @@ namespace GlowUp
         }
         // A la taille de l'ecran, l'image sert a tous les verres (Dock, widgets, menus) : la relire a chaque fois figeait l'interface jusqu'a une demi-seconde.
         static readonly object ecran = new object(); static string cleEcran; static ImageSource fondEcran;
+        // Une petite copie du fond, tiree de celle qui est deja la : relire la grande photo figeait l'ouverture des Reglages.
+        static readonly Dictionary<int, KeyValuePair<string, ImageSource>> petits = new Dictionary<int, KeyValuePair<string, ImageSource>>();
+        public static ImageSource FondReduit(int l)
+        {
+            var b = ImageFond((int)SystemParameters.PrimaryScreenWidth) as BitmapSource; if (b == null) return null; string c = cleEcran; lock (petits) { KeyValuePair<string, ImageSource> p; if (petits.TryGetValue(l, out p) && p.Key == c) return p.Value; double k = l / (double)b.PixelWidth; var r = new WriteableBitmap(new TransformedBitmap(b, new ScaleTransform(k, k))); r.Freeze(); petits[l] = new KeyValuePair<string, ImageSource>(c, r); return r; }
+        }
+        // Une photo de telephone est souvent couchee : son sens est ecrit dedans.
+        public static BitmapSource Redressee(string f, int largeur)
+        {
+            int a = 0; try { using (var s = System.IO.File.OpenRead(f)) { var d = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); var m = d.Frames[0].Metadata as BitmapMetadata; if (m != null && m.ContainsQuery("System.Photo.Orientation")) { int o = Convert.ToInt32(m.GetQuery("System.Photo.Orientation")); a = o == 6 ? 90 : o == 3 ? 180 : o == 8 ? 270 : 0; } } } catch (Exception) { }
+            var b = (BitmapSource)Decoder(f, largeur); if (a == 0) return b; var r = new TransformedBitmap(b, new RotateTransform(a)); r.Freeze(); return r;
+        }
         public static ImageSource Decoder(string f, int largeur) { var i = new BitmapImage(); i.BeginInit(); i.CacheOption = BitmapCacheOption.OnLoad; i.DecodePixelWidth = largeur; i.UriSource = new Uri(f); i.EndInit(); i.Freeze(); return i; }
     }
 
@@ -209,6 +225,7 @@ namespace GlowUp
         static int Suite(string[] a)
         {
             string mode = a.Length > 0 ? a[0] : "";
+            { int net; if (mode.StartsWith("--apercu") && int.TryParse(Environment.GetEnvironmentVariable("GLOWUP_NET"), out net) && net > 1 && net < 5) Dessin.Net = net; }
             if (mode == "--fond") { Dessin.Png(Dessin.Fond(a[1]), a[2]); return 0; }
             if (mode == "--curseur") { Fleche.Ecrire(a[1]); return 0; }
             if (mode == "--apercu-recherche") { if (a.Length > 3) Reglages.Provisoire("encocheforme", a[3]); Applis.Lire(null); Dessin.Png(new Spotlight(true).Apercu(a.Length > 2 ? a[2] : "", a.Length > 4 ? int.Parse(a[4]) : -1), a[1]); return 0; }
@@ -219,13 +236,15 @@ namespace GlowUp
             if (mode == "--diag-applis") { Applis.Diagnostiquer(a[1], a[2]); return 0; }
             if (mode == "--autotest") { Autotest.Lancer(a[1]); return 0; }
             if (mode == "--bluetooth") { Bt.Diagnostiquer(a[1], a.Length > 2 ? a[2] : null, a.Length > 3 ? a[3] : null); W32.TerminateProcess(W32.GetCurrentProcess(), 0); }
-            if (mode == "--apercu-centre") { Dessin.Png(Centre.Apercu(null, a.Length > 2), a[1]); return 0; }
-            if (mode == "--apercu-dock") { Dessin.Png(LeDock.Apercu(a.Length > 2 ? double.Parse(a[2]) : 0), a[1]); W32.TerminateProcess(W32.GetCurrentProcess(), 0); }
+            if (mode == "--apercu-piece") { string q = a.Length > 3 ? a[3] : ""; var g = Spotlight.Fenetre(); g.Children.Add(a[2] == "alerte" ? Alerte.Apercu() : a[2] == "agenda" ? Agenda.Apercu(q == "vide") : a[2] == "activite" ? Activite.Apercu() : Emojis.Apercu(q)); Dessin.Png(Dessin.Rendu(g, 1366, 768), a[1]); return 0; }
+            if (mode == "--apercu-reglages") { Dessin.Png(Preferences.Apercu(a.Length > 2 ? a[2] : "apparence", a.Length > 3 && a[3] == "nuit", a.Length > 4 ? a[4] : null), a[1]); return 0; }
+            if (mode == "--apercu-centre") { Dessin.Png(Centre.Apercu(null, a.Length > 2 ? a[2] : ""), a[1]); return 0; }
+            if (mode == "--apercu-dock") { if (a.Length > 3) Habits.Essai(a[3] == "nuit"); Dessin.Png(LeDock.Apercu(a.Length > 2 ? double.Parse(a[2]) : 0), a[1]); W32.TerminateProcess(W32.GetCurrentProcess(), 0); }
             if (mode == "--apercu-widgets") { Dessin.Png(Widgets.Apercu(a.Length > 2 ? a[2] : "couleur"), a[1]); return 0; }
             if (mode == "--apercu-galerie-widgets") { Dessin.Png(GalerieWidgets.Apercu(a.Length > 2 ? a[2] : "meteo"), a[1]); return 0; }
             if (mode == "--apercu-oeil") { CoupOeil.Apercu(a[1], a[2]); return 0; }
             if (mode == "--verrou-lire") { File.WriteAllText(a[1], Verrou.Actuel() ?? "", new UTF8Encoding(false)); return 0; }
-            if (mode == "--taches") { Taches.Rendre(); Niveaux.Rendre(); Banniere.Rendre(); Garde.Rendre(); return 0; }
+            if (mode == "--taches") { Nuit.Rendre(); Taches.Rendre(); Niveaux.Rendre(); Banniere.Rendre(); Garde.Rendre(); return 0; }
             if (mode == "--verrou") { Verrou.Poser(a[1]).Wait(); return 0; }
             if (mode == "--apercu-icones") { Dessin.Png(Planche.Icones(a.Length > 2 ? int.Parse(a[2]) : 0), a[1]); W32.TerminateProcess(W32.GetCurrentProcess(), 0); }
             if (mode == "--apercu-symboles") { Dessin.Png(Planche.Tout(), a[1]); return 0; }
@@ -233,7 +252,7 @@ namespace GlowUp
             if (mode == "--apercu-fenetres") { Dessin.Png(Expose.Apercu(), a[1]); return 0; }
             if (mode == "--apercu-apropos") { Dessin.Png(APropos.Apercu(), a[1]); return 0; }
             if (mode == "--apercu-genie") { Dessin.Png(Lampe.Planche(new BitmapImage(new Uri(a[2])), new Rect(200, 90, 800, 520), new Point(930, 712)), a[1]); return 0; }
-            if (mode == "--apercu-encoche") { Encoche.Demontrer(a[1], a.Length > 2 && a[2] == "ilot"); W32.TerminateProcess(W32.GetCurrentProcess(), 0); }
+            if (mode == "--apercu-encoche") { if (a.Length > 3) Encoche.VersEssai = Paroles.Decouper(File.ReadAllText(a[3])); Encoche.Demontrer(a[1], a.Length > 2 && a[2] == "ilot"); W32.TerminateProcess(W32.GetCurrentProcess(), 0); }
             if (mode == "--mesure-verre") { Echantillon.Mesurer(a[1], int.Parse(a[2]), int.Parse(a[3])); return 0; }
             if (mode == "--essai-verre") { Echantillon.Malmener(a[1], int.Parse(a[2]), a.Length > 3); return 0; }
             if (mode == "--apercu-reglage-verre") { Dessin.Png(ReglageVerre.Apercu(), a[1]); return 0; }
@@ -241,7 +260,12 @@ namespace GlowUp
             if (mode == "--ecran-verre") { Echantillon.Montrer(a[1], int.Parse(a[2]) / 100.0, a.Length > 3); return 0; }
             if (mode == "--apercu-verre") { Dessin.Png(Echantillon.Apercu(a.Length > 2 ? a[2] : null), a[1]); return 0; }
             if (mode == "--doigts-voir") { Doigts.Voir(a[1], int.Parse(a[2])); return 0; }
-            if (mode == "--rendre") { Doigts.Rendre(); Demarrage.Retirer(); Profil.Astuces(true); return 0; }
+            if (mode == "--rendre") { Doigts.Rendre(); Demarrage.Retirer(); Lien.Retirer(); Profil.Astuces(true); return 0; }
+            if (mode == "--aurevoir") return Adieu.Servir();
+            if (mode == "--essai-noms") { Bt.EssayerNoms(a[1]); return 0; }
+            if (mode == "--apercu-ecouteurs") { Dessin.Png(CarteEcouteurs.Apercu(), a[1]); return 0; }
+            if (mode == "--apercu-aurevoir") { Dessin.Png(Adieu.Apercu(), a[1]); return 0; }
+            if (mode == "--apercu-icone") { Dessin.Png(Lien.Image(int.Parse(a[2])), a[1]); return 0; }
             if (mode == "--son") { Carillon.Ecrire(a[1], a[2]); return 0; }
             if (mode == "--session" && !Demarrage.Voulu) { Demarrage.Retirer(); return 0; } // coupe dans les Reglages de Windows
             if (mode == "--pont-essai") { Pont.Eprouver(a[1], a[2]); return 0; }
@@ -250,16 +274,18 @@ namespace GlowUp
             if (mode == "--apercu-menu") { Dessin.Png(MenuFichier.Apercu(), a[1]); return 0; }
             if (mode == "--apercu-niveau") { Dessin.Png(Coin.Apercu(), a[1]); return 0; }
             if (mode == "--apercu-accueil") { Dessin.Png(Accueil.Apercu(1366, 768, a.Length > 2 && a[2] == "attente", a.Length > 2 && a[2] == "soir"), a[1]); return 0; }
-            if (mode == "--apercu-verrou") { Dessin.Png(Dessin.Rendu(Profil.Dessiner(Dessin.CheminFond, a[2], a.Length > 3 ? a[3] : null, 1366, 768), 1366, 768), a[1]); return 0; }
+            if (mode == "--apercu-verrou") { Dessin.Png(Dessin.Rendu(Profil.Dessiner(a.Length > 4 ? a[4] : Dessin.CheminFond, a[2], null, a.Length > 3 ? a[3] : "", 1366, 768), 1366, 768), a[1]); return 0; }
             if (mode == "--apercu-barre") { Dessin.Png(new Barre().Apercu(1366), a[1]); return 0; }
 
+            if (mode == "--relancer" && a.Length > 1) { Relance.Attendre(a[1]); mode = ""; }
             AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Journal.Noter("fatale", e.ExceptionObject); };
             var stop = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\GlowUpStop");
-            string[] ordres = { "launchpad", "recherche", "centre", "menu", "pile", "panne", "fenetres", "galerie", "widgets", "encoche", "ilot", "bureau", "apropos", "genie", "ranger", "capture", "liquid", "iphone", "doigts", "toucher", "surprise" };
+            string[] ordres = { "launchpad", "recherche", "centre", "menu", "pile", "panne", "fenetres", "galerie", "widgets", "encoche", "ilot", "bureau", "apropos", "genie", "ranger", "capture", "liquid", "iphone", "doigts", "toucher", "surprise", "ia", "reglages" };
             var signaux = Array.ConvertAll(ordres, o => new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\GlowUp-" + o));
             int no = Array.IndexOf(ordres, mode.TrimStart('-')); if (no >= 0) { signaux[no].Set(); return 0; }
             if (mode == "--quitter") { stop.Set(); return 0; }
-            bool seul; var verrou = new Mutex(true, "Local\\GlowUpUnique", out seul); if (!seul) return 0; bool accueil = mode == "--demarrage" || mode == "--session"; if (accueil) { Accueil.Lancer(true); Demarrage.AttendreBureau(); }
+            bool seul; var verrou = new Mutex(true, "Local\\GlowUpUnique", out seul); if (!seul) { if (mode == "") signaux[Array.IndexOf(ordres, "menu")].Set(); return 0; } // deja ouvert : son menu se deroule, on voit qu'il est la
+            bool accueil = mode == "--demarrage" || mode == "--session"; if (accueil || mode == "") Lancee.Prendre(); if (accueil) { Accueil.Lancer(true); Demarrage.AttendreBureau(); }
             stop.Reset();
 
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
@@ -271,11 +297,11 @@ namespace GlowUp
             for (int i = 0; i < ordres.Length; i++) { string o = ordres[i]; ThreadPool.RegisterWaitForSingleObject(signaux[i], delegate { app.Dispatcher.BeginInvoke(new Action(delegate { barre.Executer(o); })); }, null, -1, false); }
             app.Startup += delegate
             {
-                Taches.Ranger(); barre.Show(); Accueil.Dessus(); LeDock dock = null; string fond = null;
-                Barre.Applique = delegate { FondAnime.Appliquer(Reglages.Lire("anime") && Fonds.Vagues); Widgets.Appliquer(); if (fond != Dessin.CheminFond) { barre.Contraster(); if (dock != null) dock.Rafraichir(); } fond = Dessin.CheminFond; };
-                app.Dispatcher.BeginInvoke(new Action(delegate { try { dock = new LeDock(); dock.Show(); Accueil.Dessus(); Barre.Applique(); Accueil.Dessus(); } catch (Exception e) { Journal.Noter("demarrage", e); } app.Dispatcher.BeginInvoke(new Action(Accueil.Pret), DispatcherPriority.ApplicationIdle); }), DispatcherPriority.Background);
+                Taches.Ranger(); Taches.Couvrir(); barre.Show(); Accueil.Dessus(); LeDock dock = null; string fond = null;
+                Barre.Applique = delegate { FondAnime.Appliquer(Reglages.Lire("anime") && Fonds.Vagues); Widgets.Appliquer(); if (fond != Dessin.CheminFond) { barre.Contraster(); if (dock != null) dock.Rafraichir(); } if (fond != Dessin.CheminFond) Launchpad.Preparer(); fond = Dessin.CheminFond; };
+                app.Dispatcher.BeginInvoke(new Action(delegate { try { dock = new LeDock(); dock.Show(); Accueil.Dessus(); Barre.Applique(); Accueil.Dessus(); } catch (Exception e) { Journal.Noter("demarrage", e); } app.Dispatcher.BeginInvoke(new Action(delegate { Accueil.Pret(); Lien.Verifier(); Chauffe.Lancer(); }), DispatcherPriority.ApplicationIdle); }), DispatcherPriority.Background);
             };
-            int r = app.Run(); GC.KeepAlive(verrou); FondAnime.Arreter();
+            Lancee.Graver(); int r = app.Run(); GC.KeepAlive(verrou); FondAnime.Arreter();
             W32.TerminateProcess(W32.GetCurrentProcess(), (uint)r); return r; // la barre est deja rendue a Windows : rien a attendre des fils de lecture
         }
     }

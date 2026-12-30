@@ -40,10 +40,10 @@ namespace GlowUp
                 var d = j.AddDays(k); double x = 12 + (k + 2) * 30; var l = Mot(d.ToString("ddd", f).Substring(0, 1).ToUpper(), 9.5, FontWeights.SemiBold, k == 0 ? "#FF453A" : "#80FFFFFF", 26); l.TextAlignment = TextAlignment.Center; Poser(v, l, x - 13, 23); if (k == 0) Poser(v, new Ellipse { Width = 24, Height = 24, Fill = Dessin.B("#FF453A") }, x - 12, 36.5);
                 var n = Mot(d.Day.ToString(), 12.5, k == 0 ? FontWeights.SemiBold : FontWeights.Normal, k == 0 ? "#FFFFFF" : k > 0 ? "#E0FFFFFF" : "#80FFFFFF", 26); n.TextAlignment = TextAlignment.Center; Poser(v, n, x - 13, 40.5);
             }
-            if (Minuteur) { Poser(v, new Sym("minuteur", 16, Dessin.B("#FF9F0A")), 0, 88); compte = Poser(v, Mot(Duree(finMinuteur - DateTime.Now), 16, FontWeights.SemiBold, "#FF9F0A", 0), 22, 85); var s = Puce(Tr._("Arrêter"), 56); s.MouseLeftButtonUp += delegate { finMinuteur = DateTime.MinValue; Remplir(); }; Poser(v, s, 89, 84); }
-            else { Poser(v, new Sym("minuteur", 15, Dessin.B("#99FFFFFF")), 0, 88.5); double x = 21; foreach (int m in new[] { 5, 15, 25 }) { int n = m; var b = Puce(m + "′", 38); b.ToolTip = m + Tr._(" min"); b.MouseLeftButtonUp += delegate { Compter(n); }; Poser(v, b, x, 84); x += 43; } }
+            if (Minuteur) { Poser(v, new Sym("minuteur", 16, Dessin.B("#FF9F0A")), 0, 88); compte = Poser(v, new Compteur(16, FontWeights.SemiBold, Dessin.B("#FF9F0A"), Police.Texte, Duree(finMinuteur - DateTime.Now)), 22, 85); var s = Puce(Tr._("Arrêter"), 56); s.MouseLeftButtonUp += delegate { Partir(0); }; Poser(v, s, 89, 84); }
+            else { Poser(v, new Sym("minuteur", 15, Dessin.B("#99FFFFFF")), 0, 88.5); double x = 21; foreach (int m in new[] { 5, 15, 25 }) { int n = m; var b = Puce(m + "′", 38); b.ToolTip = m + Tr._(" min"); b.MouseLeftButtonUp += delegate { Partir(n); }; Poser(v, b, x, 84); x += 43; } }
         }
-        void Compter(int minutes) { dureeMinuteur = minutes * 60; finMinuteur = DateTime.Now.AddMinutes(minutes); Remplir(); }
+        
 
         void Meteo(Canvas v)
         {
@@ -56,11 +56,10 @@ namespace GlowUp
         {
             if (!Minuteur)
             {
-                Poser(v, new Sym("minuteur", 15, Dessin.B("#FF9F0A")), 0, 1); Poser(v, Mot(Tr._("Minuteur"), 13, FontWeights.SemiBold, "#FFFFFF", 0), 21, 0); int i = 0;
-                foreach (int m in new[] { 1, 5, 10, 15, 25, 45 }) { int n = m; var b = Puce(m + "′", 44); b.Height = 32; b.CornerRadius = new CornerRadius(11); ((TextBlock)b.Child).FontSize = 13; b.ToolTip = m + Tr._(" min"); b.MouseLeftButtonUp += delegate { Compter(n); }; Poser(v, b, i % 3 * 50, 28 + i / 3 * 38); i++; } return;
+                var lu = Mot(Derniere + ":00", 24, FontWeights.Normal, "#FF9F0A", 76); lu.FontFamily = Police.Titre; lu.TextAlignment = TextAlignment.Right; Poser(v, lu, 70, 71); var regle = new Reglette(146, Derniere) { Change = delegate(int m) { lu.Text = m + ":00"; } }; Poser(v, regle, 0, 14); Poser(v, Depart(regle, 72, 27, 11.5), 0, 73); return;
             }
-            const double D = 78, E = 6; var anneau = Anneau(v, 34, 0, D, E, "#FF9F0A"); compte = Poser(v, Mot(Duree(finMinuteur - DateTime.Now), 17, FontWeights.SemiBold, "#FFFFFF", D), 34, 28); compte.TextAlignment = TextAlignment.Center; Action tourner = delegate { Arc(anneau, 34, 0, D, E, dureeMinuteur <= 0 ? 1 : (finMinuteur - DateTime.Now).TotalSeconds / dureeMinuteur); }; rafraichir = tourner; tourner();
-            var s = Puce(Tr._("Arrêter"), 70); s.Height = 22; s.MouseLeftButtonUp += delegate { finMinuteur = DateTime.MinValue; Remplir(); }; Poser(v, s, 0, 86); var p = Puce(Tr._("+ 1 min"), 70); p.Height = 22; p.MouseLeftButtonUp += delegate { finMinuteur = finMinuteur.AddMinutes(1); dureeMinuteur = Math.Max(dureeMinuteur, (finMinuteur - DateTime.Now).TotalSeconds); Remplir(); }; Poser(v, p, 76, 86);
+            const double D = 78, E = 6; var anneau = Anneau(v, 34, 0, D, E, "#FF9F0A"); compte = new Compteur(17, FontWeights.SemiBold, Brushes.White, Police.Texte, Duree(finMinuteur - DateTime.Now)) { HorizontalAlignment = HorizontalAlignment.Center }; Poser(v, new Grid { Width = D, Children = { compte } }, 34, 28); Action tourner = delegate { Arc(anneau, 34, 0, D, E, dureeMinuteur <= 0 ? 1 : (finMinuteur - DateTime.Now).TotalSeconds / dureeMinuteur); }; rafraichir = tourner; tourner();
+            var s = Puce(Tr._("Arrêter"), 70); s.Height = 22; s.MouseLeftButtonUp += delegate { Partir(0); }; Poser(v, s, 0, 86); var p = Puce(Tr._("+ 1 min"), 70); p.Height = 22; p.MouseLeftButtonUp += delegate { finMinuteur = finMinuteur.AddMinutes(1); dureeMinuteur = Math.Max(dureeMinuteur, (finMinuteur - DateTime.Now).TotalSeconds); Remplir(); }; Poser(v, p, 76, 86);
         }
         static Path Anneau(Canvas v, double x, double y, double d, double e, string couleur)
         {
@@ -107,21 +106,23 @@ namespace GlowUp
         }
         // « Introuvable » s'affiche quelques secondes, puis l'appareil redevient cliquable comme avant.
         bool oubli; void Oublier() { if (oubli || !Bt.Liste.Any(a => a.Souci != null)) return; oubli = true; var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; t.Tick += delegate { t.Stop(); oubli = false; foreach (var a in Bt.Liste) if (!a.EnCours) a.Souci = null; AppareilsChanges(); }; t.Start(); }
-        void AppareilBascule(Bt.Appareil a) { if (ferme || (!a.Son && !a.Saisie)) return; Annoncer(a.Signe, a.Nom, a.Fil ? (a.Connecte ? Tr._("Branchée") : Tr._("Débranchée")) : a.Connecte ? (a.Pile >= 0 ? Tr.Pour(a.Pile) : Tr._("Connecté")) : Tr._("Déconnecté"), a.Connecte ? "#30D158" : "#B3FFFFFF", false); }
+        void AppareilBascule(Bt.Appareil a) { if (ferme || (!a.Son && !a.Saisie)) return; if (a.Connecte && CarteEcouteurs.Voulue(a)) { CarteEcouteurs.Montrer(a); return; } if (!a.Connecte) CarteEcouteurs.Ranger(a); Annoncer(a.Signe, a.Nom, a.Fil ? (a.Connecte ? Tr._("Branchée") : Tr._("Débranchée")) : a.Connecte ? (a.Pile >= 0 ? Tr.Pour(a.Pile) : Tr._("Connecté")) : Tr._("Déconnecté"), a.Connecte ? "#30D158" : "#B3FFFFFF", false); }
         async void Allumer(bool oui) { try { if (await Ondes.Regler("Bluetooth", oui)) onde = oui; } catch (Exception e) { Journal.Noter("bluetooth", e.Message); } if (ouverte) { Remplir(); Ajuster(240); } Actualiser(); }
         // La reponse s'affiche dans l'encoche, meme refermee ; une connexion reussie, elle, s'annonce toute seule.
         static async void Basculer(Bt.Appareil a)
         {
             try { var t = Bt.Basculer(a); Dire(a, "#B3FFFFFF"); if (!await t) Dire(a, "#FF6961"); } catch (Exception e) { Journal.Noter("bluetooth", e); }
         }
-        static void Dire(Bt.Appareil a, string couleur) { var m = Moi; if (m != null && !m.ouverte && !m.ferme) m.Annoncer(a.Signe, a.Nom, Etat(a), couleur, false); }
+        static void Dire(Bt.Appareil a, string couleur) { if (CarteEcouteurs.Active(a) || a.EnCours && !a.Connecte && CarteEcouteurs.Voulue(a)) return; var m = Moi; if (m != null && !m.ouverte && !m.ferme) m.Annoncer(a.Signe, a.Nom, Etat(a), couleur, false); }
         // La meme liste depuis le Centre de controle.
         public static IEnumerable<Article> MenuBluetooth()
         {
             yield return Article.Entete("Bluetooth"); var l = Montres; if (l.Count == 0) yield return Article.Info(Bt.Pret ? Tr._("Aucun appareil pour l’instant.") : Tr._("Lecture des appareils…"));
             foreach (var x in l.Take(12)) { var a = x; string t = a.Nom.Replace('\t', ' ') + (a.Connecte && a.Pile >= 0 ? "\t" + Tr.Pour(a.Pile) : ""); if (a.Son) yield return Article.Choix(t, a.Connecte, delegate { Basculer(a); }); else { var i = Article.Info(t); i.Coche = a.Connecte; yield return i; } }
-            yield return Article.Sep; if (Moi != null) yield return Article.De(Tr._("Ajouter un appareil…"), delegate { if (Moi != null) { Moi.Chercher(true); Moi.Ouvrir("bluetooth"); } }); yield return Article.De(Tr._("Réglages Bluetooth…"), delegate { Barre.Ouvrir("ms-settings:bluetooth"); });
+            yield return Article.Sep; if (Moi != null) yield return Article.De(Tr._("Ajouter un appareil…"), delegate { if (Moi != null) { Moi.Chercher(true); Moi.Ouvrir("bluetooth"); } }); yield return Article.De(Tr._("Réglages Bluetooth…"), delegate { Preferences.Ouvrir("bluetooth"); });
         }
+        public static void Chercher() { if (Moi == null) { Preferences.Ouvrir("bluetooth"); return; } Moi.Chercher(true); Moi.Ouvrir("bluetooth"); }
+        public static void Reponter() { Pont.Lancer(); if (Moi != null) Moi.Abreger(); }
         void Chercher(bool oui) { finRecherche = DateTime.Now.AddSeconds(60); Bt.Chercher(oui); onglet = "bluetooth"; defile = 0; if (!ouverte) return; Remplir(); Ajuster(240); }
 
         // Sous la musique : ce qui est connecte, et rien d'autre. Un clic deconnecte ; le rond bleu ouvre la liste de tous les appareils.
@@ -164,7 +165,7 @@ namespace GlowUp
             else { foreach (var x in Montres) { var a = x; g.Children.Add(Case(a.Signe, a.Nom, Etat(a), a.Connecte, a.EnCours, a.Souci != null, a.Son ? delegate { Basculer(a); } : (Action)null)); } if (g.Children.Count == 0) g.Children.Add(Vide(Bt.Pret ? Tr._("Aucun appareil pour l’instant.") : Tr._("Lecture des appareils…"), w)); }
             var d = Poser(c, new ScrollViewer { Content = g, Width = w + 8, Height = Rangs * 46, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.VerticalOnly }, 18, 60); d.ScrollToVerticalOffset(defile); d.ScrollChanged += delegate { defile = d.VerticalOffset; };
             if (g.Children.Count > 6) Poser(c, new Rectangle { Width = w + 4, Height = 18, Fill = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Colors.Black, 90), IsHitTestVisible = false }, 16, 60 + Rangs * 46 - 18); if (!on) return; // la liste continue dessous
-            var p = Puce(Bt.Cherche ? Tr._("Terminé") : Tr._("Ajouter un appareil…"), 0); p.Height = 22; p.MouseLeftButtonUp += delegate { Chercher(!Bt.Cherche); }; Poser(c, p, 18, bas); var r = Mot(Tr._("Réglages Bluetooth…"), 11, FontWeights.Medium, "#8EFFFFFF", 0); r.Background = Brushes.Transparent; r.MouseEnter += delegate { r.Foreground = Brushes.White; }; r.MouseLeave += delegate { r.Foreground = Dessin.B("#8EFFFFFF"); }; r.MouseLeftButtonUp += delegate { Fermer(); Barre.Ouvrir("ms-settings:bluetooth"); }; r.Width = 140; r.TextAlignment = TextAlignment.Right; Poser(c, r, 18 + w - 140, bas + 4);
+            var p = Puce(Bt.Cherche ? Tr._("Terminé") : Tr._("Ajouter un appareil…"), 0); p.Height = 22; p.MouseLeftButtonUp += delegate { Chercher(!Bt.Cherche); }; Poser(c, p, 18, bas); var r = Mot(Tr._("Réglages Bluetooth…"), 11, FontWeights.Medium, "#8EFFFFFF", 0); r.Background = Brushes.Transparent; r.MouseEnter += delegate { r.Foreground = Brushes.White; }; r.MouseLeave += delegate { r.Foreground = Dessin.B("#8EFFFFFF"); }; r.MouseLeftButtonUp += delegate { Fermer(); Preferences.Ouvrir("bluetooth"); }; r.Width = 140; r.TextAlignment = TextAlignment.Right; Poser(c, r, 18 + w - 140, bas + 4);
         }
         double defile; // la liste garde sa place quand elle se met a jour
         static TextBlock Vide(string t, double w) { var m = Mot(t, 12, FontWeights.Normal, "#99FFFFFF", w); m.TextAlignment = TextAlignment.Center; m.Margin = new Thickness(0, 13, 0, 0); return m; }

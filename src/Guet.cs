@@ -1,5 +1,6 @@
 // GlowUp, guet : Windows previent lui-meme quand le mode sombre, la camera ou le micro change. Rien n'est relu en boucle. C# 5 / WPF.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -16,9 +17,25 @@ namespace GlowUp
         public static string Racine = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\";
         public static volatile string Camera, Micro; // nom de l'application, null si personne
         public static event Action Change;
-        public static void Relire()
+        static volatile bool nous; static readonly object un = new object(); // notre propre micro : Windows ne le note pas toujours, alors on le dit nous-memes, a l'instant ou il s'ouvre et se ferme
+        public static void Soi(bool oui) { if (nous == oui) return; nous = oui; try { Relire(); } catch (Exception e) { Journal.Noter("guet", e); } }
+        public static void Relire() { lock (un) Relire_(); }
+        static void Relire_()
         {
-            string c = Qui("webcam"), m = Qui("microphone"); if (c == Camera && m == Micro) return; Camera = c; Micro = m; var f = Change; if (f != null) f();
+            string c = Qui("webcam"), m = Qui("microphone") ?? (nous ? "GlowUp" : null); if (c == Camera && m == Micro) return; Camera = c; Micro = m; var f = Change; if (f != null) f();
+        }
+        // Qui s'en est servi, et quand ; DateTime.MaxValue : en ce moment.
+        public static List<Tuple<string, DateTime>> Histoire(string quoi)
+        {
+            var r = new List<Tuple<string, DateTime>>(); foreach (var chemin in new[] { Racine + quoi, Racine + quoi + @"\NonPackaged" }) using (var k = Registry.CurrentUser.OpenSubKey(chemin))
+                {
+                    if (k == null) continue; foreach (var n in k.GetSubKeyNames()) using (var s = k.OpenSubKey(n))
+                        {
+                            object v = s == null ? null : s.GetValue("LastUsedTimeStop"); if (!(v is long)) continue; string f = n.Replace('#', '\\'), nom = null; if (f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { try { if (System.IO.File.Exists(f)) nom = System.Diagnostics.FileVersionInfo.GetVersionInfo(f).FileDescription; } catch (Exception) { } if (string.IsNullOrWhiteSpace(nom)) nom = System.IO.Path.GetFileNameWithoutExtension(f); } else { var a = Applis.Liste.FirstOrDefault(x => x.Id != null && x.Id.StartsWith(n + "!", StringComparison.OrdinalIgnoreCase)); nom = a != null ? a.Nom : n.Split('_')[0].Split('.').Last(); }
+                            r.Add(Tuple.Create(nom.Trim(), (long)v == 0 ? DateTime.MaxValue : DateTime.FromFileTime((long)v)));
+                        }
+                }
+            return r.GroupBy(x => x.Item1).Select(g => g.OrderByDescending(x => x.Item2).First()).OrderByDescending(x => x.Item2).ToList();
         }
         static string Qui(string quoi)
         {
@@ -29,7 +46,7 @@ namespace GlowUp
                     foreach (var n in k.GetSubKeyNames()) using (var s = k.OpenSubKey(n))
                         {
                             object v = s == null ? null : s.GetValue("LastUsedTimeStop"); if (!(v is long) || (long)v != 0) continue;
-                            string f = n.Split('#').Last(); return f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? System.IO.Path.GetFileNameWithoutExtension(f) : f.Split('_')[0].Split('.').Last();
+                            string f = n.Split('#').Last(); if (f.Equals("GlowUp.exe", StringComparison.OrdinalIgnoreCase)) continue; return f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? System.IO.Path.GetFileNameWithoutExtension(f) : f.Split('_')[0].Split('.').Last();
                         }
                 }
             return null;

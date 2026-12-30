@@ -31,7 +31,7 @@ namespace GlowUp
                 {
                     var bouge = new List<Appareil>(); lock (verrou)
                     {
-                        var vues = Branchees(Chemins(), Produit); var suite = new List<Appareil>(); foreach (var v in vues) { var a = fils.FirstOrDefault(x => x.Id == v.Id); if (a == null) { a = v; bouge.Add(a); } suite.Add(a); }
+                        var vues = Branchees(Chemins(), Produit); var suite = new List<Appareil>(); foreach (var v in vues) { v.Vrai = v.Nom; v.Nom = Surnom(v) ?? v.Nom; var a = fils.FirstOrDefault(x => x.Id == v.Id); if (a == null) { a = v; bouge.Add(a); } suite.Add(a); }
                         foreach (var a in fils.Where(x => !suite.Contains(x))) { a.Connecte = false; bouge.Add(a); } if (bouge.Count == 0) return; fils = suite;
                     }
                     if (dire && Bascule != null) foreach (var a in bouge) Bascule(a); Prevenir();

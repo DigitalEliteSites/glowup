@@ -15,7 +15,7 @@ namespace GlowUp
 {
     partial class Encoche
     {
-        class Bulle { public string Quoi; public Border Etui, Corps, Compte; public Grid Place; public string Titre; public readonly ScaleTransform Z = new ScaleTransform(1, 1); public readonly TranslateTransform T = new TranslateTransform(); }
+        class Bulle { public string Quoi; public Border Etui, Corps, Compte; public Grid Place; public string Titre; public readonly ScaleTransform Z = new ScaleTransform(1, 1); public readonly TranslateTransform T = new TranslateTransform(); public readonly ScaleTransform Loupe = new ScaleTransform(1, 1); }
         const double Jour = 7; // l'espace entre l'ilot et ses bulles, et entre deux bulles
         readonly StackPanel chapelet = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
         readonly Border pont = new Border { Background = Dessin.B("#01000000"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed }; // la souris passe de l'ilot aux bulles sans que rien ne se referme
@@ -27,15 +27,21 @@ namespace GlowUp
         {
             string m = Calibre + "|" + AvecBt + "|" + Pont.Actif; if (m == moule) return; moule = m; double t = Calibre; bulles.Clear(); chapelet.Children.Clear(); chapelet.RenderTransform = chute;
             if (etiquette == null) { var tg = new TransformGroup(); tg.Children.Add(chute); tg.Children.Add(lateral); etiquette = new Border { Background = Dessin.B("#EB000000"), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 3), Child = nomme, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Opacity = 0, RenderTransform = tg }; racine.Children.Add(etiquette); }
-            etiquette.Margin = new Thickness(0, t + 5, 0, 0);
+            etiquette.Margin = new Thickness(0, t + 8, 0, 0);
             foreach (var x in new[] { "accueil", "recherche", "minuteur", "etagere", "iphone", "bluetooth" })
             {
-                if (x == "bluetooth" && !AvecBt || x == "iphone" && !Pont.Actif) continue; var b = new Bulle { Quoi = x, Place = new Grid { Width = t, Height = t } }; b.Corps = new Border { Width = t, Height = t, CornerRadius = new CornerRadius(t / 2), Child = b.Place };
+                if (x == "bluetooth" && !AvecBt || x == "iphone" && !Pont.Actif) continue; var b = new Bulle { Quoi = x, Place = new Grid { Width = t, Height = t } }; b.Corps = new Border { Width = t, Height = t, CornerRadius = new CornerRadius(t / 2), BorderBrush = lisere, BorderThickness = new Thickness(.8), Child = b.Place };
                 b.Compte = new Border { Background = Dessin.B("#0A84FF"), CornerRadius = new CornerRadius(7), MinWidth = 14, Height = 14, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -3, 0), IsHitTestVisible = false, Visibility = Visibility.Collapsed, Child = new TextBlock { FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, Margin = new Thickness(3, 0, 3, 0) } };
-                var g = new Grid(); g.Children.Add(b.Corps); g.Children.Add(b.Compte); var tr = new TransformGroup(); tr.Children.Add(b.Z); tr.Children.Add(b.T); b.Etui = new Border { Background = Dessin.B("#01000000"), Padding = new Thickness(Jour / 2, 0, Jour / 2, 5), Child = g, RenderTransform = tr, RenderTransformOrigin = new Point(.5, .5) }; Ui.Grossir(b.Etui, b.Place, 1.14);
-                var q = b; b.Etui.MouseEnter += delegate { Nommer(q); if (q.Quoi != onglet) q.Corps.Background = Dessin.B("#2C2C30"); }; b.Etui.MouseLeave += delegate { Nommer(null); if (q.Quoi != onglet) q.Corps.Background = Brushes.Black; };
+                var g = new Grid { RenderTransform = b.Loupe, RenderTransformOrigin = new Point(.5, .35) }; g.Children.Add(b.Corps); g.Children.Add(b.Compte); var tr = new TransformGroup(); tr.Children.Add(b.Z); tr.Children.Add(b.T); b.Etui = new Border { Background = Dessin.B("#01000000"), Padding = new Thickness(Jour / 2, 0, Jour / 2, 5), Child = g, RenderTransform = tr, RenderTransformOrigin = new Point(.5, .5) }; Ui.Grossir(b.Etui, b.Place, 1.14);
+                var q = b; b.Etui.MouseEnter += delegate { Nommer(q); Loucher(q); if (q.Quoi != onglet) q.Corps.Background = Dessin.B("#2C2C30"); }; b.Etui.MouseLeave += delegate { Nommer(null); Loucher(null); if (q.Quoi != onglet) q.Corps.Background = Brushes.Black; };
                 b.Etui.MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; if (!ouverte) return; if (q.Quoi == "recherche") Spotlight.Basculer(); else Aller(q.Quoi); }; if (x == "etagere" || x == "iphone") b.Etui.DragEnter += delegate(object o, DragEventArgs e) { if (!e.Data.GetDataPresent(DataFormats.FileDrop) || tire) return; e.Handled = true; depart.Stop(); Nommer(q); if (ouverte) Aller(q.Quoi); }; bulles.Add(b); chapelet.Children.Add(b.Etui);
             }
+        }
+        // La bulle visee grossit, ses voisines la suivent un peu : le geste du Dock, en petit.
+        static readonly Brush lisere = Dessin.B("#1FFFFFFF"); static readonly Pen lisereF = new Pen(lisere, 1);
+        void Loucher(Bulle v)
+        {
+            int n = v == null || !semees ? -9 : bulles.IndexOf(v); for (int i = 0; i < bulles.Count; i++) { int e = Math.Abs(i - n); double z = n < 0 ? 1 : e == 0 ? 1.18 : e == 1 ? 1.05 : 1; var a = new DoubleAnimation(z, TimeSpan.FromMilliseconds(n < 0 ? 240 : 380)) { EasingFunction = new Elan { Rebond = n < 0 ? 0 : .5 } }; bulles[i].Loupe.BeginAnimation(ScaleTransform.ScaleXProperty, a); bulles[i].Loupe.BeginAnimation(ScaleTransform.ScaleYProperty, a); }
         }
         void Nommer(Bulle b)
         {
@@ -57,7 +63,7 @@ namespace GlowUp
         }
         void Semer(bool oui)
         {
-            if (oui && !ile) return; if (oui == semees) { if (oui) Suivre(240); return; } semees = oui; if (oui) { Fondre(); Marquer(); chute.BeginAnimation(TranslateTransform.YProperty, null); chute.Y = Chute; Ponter(); chapelet.Visibility = pont.Visibility = Visibility.Visible; if (essai) return; } double milieu = (bulles.Count - 1) / 2.0, haut = -(Calibre + Jour + 5);
+            if (oui && !ile) return; if (oui == semees) { if (oui) Suivre(240); return; } semees = oui; seme = DateTime.Now; Couler(oui ? 760 : 240); if (oui) { Fondre(); Marquer(); chute.BeginAnimation(TranslateTransform.YProperty, null); chute.Y = Chute; Ponter(); chapelet.Visibility = pont.Visibility = Visibility.Visible; if (essai) return; } double milieu = (bulles.Count - 1) / 2.0, haut = -(Calibre + Jour + 5);
             for (int i = 0; i < bulles.Count; i++)
             {
                 var b = bulles[i]; double cote = (milieu - i) * (Calibre + Jour); if (oui) { int r = 150 + (int)(Math.Abs(i - milieu) * 40); Pousser(b.T, TranslateTransform.XProperty, cote * .75, 0, r, 380); Pousser(b.T, TranslateTransform.YProperty, haut, 0, r, 380); Pousser(b.Z, ScaleTransform.ScaleXProperty, .4, 1, r, 340); Pousser(b.Z, ScaleTransform.ScaleYProperty, .4, 1, r, 340); Eclore(b.Etui, r, 90); continue; }

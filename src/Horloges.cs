@@ -18,7 +18,7 @@ namespace GlowUp
         protected string Ville { get { return F.Option.Length > 0 ? F.Option.Split(';')[0] : null; } }
         protected DateTime Ici { get { var n = Essai ? DateTime.Today.AddHours(10).AddMinutes(9).AddSeconds(35) : DateTime.Now; if (F.Option.Length == 0) return n; try { return TimeZoneInfo.ConvertTime(n, TimeZoneInfo.FindSystemTimeZoneById(F.Option.Split(';')[1])); } catch (Exception e) { Journal.Noter("horloge", e.Message); F.Option = ""; return n; } } }
         protected string Jour(string fr, string en) { var a = Ici; return Tr.C.TextInfo.ToTitleCase(a.ToString(Tr.Francais ? fr : en, Tr.C)).Replace(".", ""); }
-        public override Action Clic { get { return delegate { Barre.Ouvrir("ms-clock:"); }; } }
+        public override Action Clic { get { return delegate { Agenda.Basculer(); }; } }
         public override void Battre(bool m) { if (t == null && !Essai) { t = new DispatcherTimer(DispatcherPriority.Background); t.Tick += delegate { t.Stop(); if (Ferme) return; if (!Barre.Cachee) Suivre(); Armer(); }; Armer(); } if (m) Suivre(); }
         void Armer() { var n = DateTime.Now; t.Interval = TimeSpan.FromMilliseconds(Secondes ? 1008 - n.Millisecond : 60010 - n.Second * 1000 - n.Millisecond); t.Start(); }
         void Suivre() { var n = Ici; if (n.Minute != minute) { minute = n.Minute; Minute(); } if (Secondes) Seconde(n); }

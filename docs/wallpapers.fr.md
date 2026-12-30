@@ -2,7 +2,9 @@
 
 [English](wallpapers.md) · [Retour à GlowUp](../README.fr.md)
 
-Pour les ouvrir, dans la barre de menus : **menu GlowUp ▸ Fonds d’écran…**
+Pour les ouvrir : clic droit sur le bureau ▸ **Modifier le fond d’écran…**
+
+![La galerie de fonds d’écran de GlowUp](fr/gallery.webp)
 
 ## 1. Ceux que GlowUp dessine
 

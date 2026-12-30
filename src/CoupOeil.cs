@@ -32,7 +32,7 @@ namespace GlowUp
         public static string Associe(string ext, int quoi) { int n = 260; var s = new StringBuilder(n); return AssocQueryString(0, quoi, ext, null, s, ref n) == 0 ? s.ToString() : null; }
     }
 
-    class CoupOeil : Window
+    class CoupOeil : Vitre
     {
         // --- raccourci : Espace n'est pris que si la liste de fichiers de l'Explorateur a le clavier ---
         static IntPtr barre, exploreur; static bool pris, echap; static IntPtr ecoute; static W32.WinEventProc rappel; static CoupOeil ouvert;
@@ -66,7 +66,7 @@ namespace GlowUp
         [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IFournisseur { [PreserveSig] int QueryService(ref Guid s, ref Guid i, [MarshalAs(UnmanagedType.Interface)] out object o); }
         [ComImport, Guid("00000114-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IFenetre { [PreserveSig] int GetWindow(out IntPtr h); }
         static dynamic coquille;
-        static string Choisi(IntPtr fen)
+        public static string Choisi(IntPtr fen)
         {
             try { dynamic w = Vue(fen); if (w == null) return null; foreach (dynamic i in w.Document.SelectedItems()) { string p = i.Path; return File.Exists(p) || Directory.Exists(p) ? p : null; } }
             catch (COMException e) { coquille = null; Debug.WriteLine(e); } catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException e) { Debug.WriteLine(e); }
@@ -187,7 +187,7 @@ namespace GlowUp
             var jouer = new Sym("pause", 20, Brushes.White); var bj = new Border { Width = 36, Height = 32, Background = Brushes.Transparent, Child = jouer }; var piste = new Glissiere(l - 210); var t1 = new TextBlock { Text = "0:00", FontSize = 11.5, Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; var t2 = new TextBlock { Text = "", FontSize = 11.5, Width = 48, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = .7 }; piste.Margin = new Thickness(10, 0, 0, 0);
             var p = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center }; p.Children.Add(bj); p.Children.Add(t1); p.Children.Add(piste); p.Children.Add(t2); g.Children.Add(new Border { Child = p, Height = 40, Width = l - 40, CornerRadius = new CornerRadius(20), Background = Dessin.B("#99202028"), BorderBrush = Dessin.B("#30FFFFFF"), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 14) });
             bool joue = true; Action basc = delegate { joue = !joue; if (joue) m.Play(); else m.Pause(); jouer.Nom = joue ? "pause" : "lecture"; }; bj.MouseLeftButtonUp += delegate { basc(); }; Func<TimeSpan, string> d = x => (int)x.TotalMinutes + ":" + x.Seconds.ToString("00");
-            m.MediaFailed += delegate(object o, ExceptionRoutedEventArgs e) { Journal.Noter("lecture", e.ErrorException.Message); t2.Text = "illisible"; }; m.MediaEnded += delegate { joue = false; m.Pause(); m.Position = TimeSpan.Zero; jouer.Nom = "lecture"; }; m.MediaOpened += delegate { if (m.NaturalDuration.HasTimeSpan) t2.Text = d(m.NaturalDuration.TimeSpan); };
+            m.MediaFailed += delegate(object o, ExceptionRoutedEventArgs e) { Journal.Noter("lecture", e.ErrorException.Message); t2.Text = Tr._("Illisible"); }; m.MediaEnded += delegate { joue = false; m.Pause(); m.Position = TimeSpan.Zero; jouer.Nom = "lecture"; }; m.MediaOpened += delegate { if (m.NaturalDuration.HasTimeSpan) t2.Text = d(m.NaturalDuration.TimeSpan); };
             piste.Change = delegate(double v) { if (m.NaturalDuration.HasTimeSpan) m.Position = TimeSpan.FromSeconds(m.NaturalDuration.TimeSpan.TotalSeconds * v); }; media = m; Cadre(g, l, h, video ? mini : null, !video); m.Source = new Uri(f); m.Play(); avance = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) }; avance.Tick += delegate { if (!m.NaturalDuration.HasTimeSpan) return; t1.Text = d(m.Position); if (!piste.IsMouseCaptured) piste.Valeur = m.Position.TotalSeconds / Math.Max(.1, m.NaturalDuration.TimeSpan.TotalSeconds); }; avance.Start();
         }
 

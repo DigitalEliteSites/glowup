@@ -50,6 +50,10 @@ namespace GlowUp
     {
         public const int Marge = 16;
 
+        // Une fenetre a nous qui va laisser sa place : elle ne doit pas se retrouver dans le verre de celle qui la remplace.
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a); [DllImport("dwmapi.dll")] static extern int DwmFlush();
+        public static void Effacer(Window w) { var h = new System.Windows.Interop.WindowInteropHelper(w).Handle; if (h != IntPtr.Zero && SetWindowDisplayAffinity(h, 0x11)) { DwmFlush(); DwmFlush(); } }
+        public static void Rendre(Window w) { var h = new System.Windows.Interop.WindowInteropHelper(w).Handle; if (h != IntPtr.Zero) SetWindowDisplayAffinity(h, 0); }
         public static Zone Ecran(int x, int y, int l, int h, int flou)
         {
             using (var b = new D.Bitmap(l, h, D.Imaging.PixelFormat.Format32bppRgb))
@@ -147,6 +151,7 @@ namespace GlowUp
     {
         static readonly Dictionary<string, object[]> T = new Dictionary<string, object[]> {
             { "ouvrir", new object[] { "M 10.6,4.6 H 6.4 A 2.4,2.4 0 0 0 4,7 V 17.6 A 2.4,2.4 0 0 0 6.4,20 H 17 A 2.4,2.4 0 0 0 19.4,17.6 V 13.4 M 14.4,4 H 20 V 9.6 M 19.6,4.4 L 11.4,12.6", 1.8 } },
+            { "bulle", new object[] { "M 5.8,4.6 H 18.2 A 2.6,2.6 0 0 1 20.8,7.2 V 14.2 A 2.6,2.6 0 0 1 18.2,16.8 H 11.2 L 6.8,20.4 V 16.8 H 5.8 A 2.6,2.6 0 0 1 3.2,14.2 V 7.2 A 2.6,2.6 0 0 1 5.8,4.6 Z", 1.7 } },
             { "info", new object[] { "M 12,2.8 A 9.2,9.2 0 1 1 11.99,2.8 Z", 1.7, "M 12,11 V 16.6", 2.0, "M 12,7.4 V 7.5", 2.5 } },
             { "crayon", new object[] { "M 4.4,19.6 L 5.4,15.2 L 15.6,5 A 2.4,2.4 0 0 1 19,8.4 L 8.8,18.6 Z M 13.6,7 L 17,10.4", 1.7 } },
             { "boite", new object[] { "M 4.6,8.4 V 18 A 1.8,1.8 0 0 0 6.4,19.8 H 17.6 A 1.8,1.8 0 0 0 19.4,18 V 8.4 M 3,4.4 H 21 V 8.4 H 3 Z M 9.8,12 H 14.2", 1.7 } },
@@ -193,7 +198,10 @@ namespace GlowUp
             { "poubelle", new object[] { "M 4.8,7 H 19.2 M 9.4,6.8 V 5 A 1.4,1.4 0 0 1 10.8,3.6 H 13.2 A 1.4,1.4 0 0 1 14.6,5 V 6.8 M 6.6,7.2 L 7.5,19 A 1.8,1.8 0 0 0 9.3,20.6 H 14.7 A 1.8,1.8 0 0 0 16.5,19 L 17.4,7.2 M 10.2,11 V 16.6 M 13.8,11 V 16.6", 1.7 } },
             { "marche", new object[] { "M 12,2.8 V 11.6 M 7.2,5.9 A 8.2,8.2 0 1 0 16.8,5.9", 2.1 } },
             { "relancer", new object[] { "M 19.6,12.4 A 7.6,7.6 0 1 1 17,6.7 M 17.6,2.8 V 7.2 H 13.2", 2.0 } },
+            { "coche", new object[] { "M 5.5,12.8 L 10,17.2 L 18.6,7.4", 2.6 } },
             { "croix", new object[] { "M 7,7 L 17,17 M 17,7 L 7,17", 2.4 } },
+            { "reduire", new object[] { "M 13.6,5.4 V 10.4 H 18.6 M 10.4,18.6 V 13.6 H 5.4", 2.2, "M 13.8,10.2 L 18.8,5.2 M 10.2,13.8 L 5.2,18.8", 2.0 } },
+            { "epingle", new object[] { "M 9,3.8 H 15 L 14.4,9.6 C 16.6,10.6 17.6,12 17.8,14 H 6.2 C 6.4,12 7.4,10.6 9.6,9.6 Z M 12,14.2 V 20.6", 1.7 } },
             { "agrandir", new object[] { "M 13.4,5.6 H 18.4 V 10.6 M 10.6,18.4 H 5.6 V 13.4", 2.2, "M 17.6,6.4 L 13.4,10.6 M 6.4,17.6 L 10.6,13.4", 2.0 } },
             { "envoyer", new object[] { "M 12,15 V 3 M 8,6.6 L 12,2.8 L 16,6.6", 1.7, "M 8.4,9.6 H 6 V 21 H 18 V 9.6 H 15.6", 1.7 } },
             { "tourner", new object[] { "M 4,10 H 14 V 20.4 H 4 Z", 1.7, "M 12,5 H 16 A 4,4 0 0 1 20,9 V 12 M 14.4,2.4 L 11.6,5 L 14.4,7.6", 1.7 } },
@@ -224,6 +232,7 @@ namespace GlowUp
             { "texte", new object[] { "M 4.4,6 H 19.6 M 4.4,10 H 19.6 M 4.4,14 H 19.6 M 4.4,18 H 13", 2.0 } },
             { "sablier", new object[] { "M 6,3.4 H 18 M 6,20.6 H 18", 2.0, "M 7.4,3.8 V 6.6 C 7.4,9.4 12,10.6 12,12 C 12,13.4 7.4,14.6 7.4,17.4 V 20.2 M 16.6,3.8 V 6.6 C 16.6,9.4 12,10.6 12,12 C 12,13.4 16.6,14.6 16.6,17.4 V 20.2", 1.7, "M 9,19.6 C 9,17.4 12,16.6 12,15.4 C 12,16.6 15,17.4 15,19.6 Z", 0.0 } },
             { "puce", new object[] { "M 7.6,6 H 16.4 A 1.6,1.6 0 0 1 18,7.6 V 16.4 A 1.6,1.6 0 0 1 16.4,18 H 7.6 A 1.6,1.6 0 0 1 6,16.4 V 7.6 A 1.6,1.6 0 0 1 7.6,6 Z", 1.8, "M 9.6,9.6 H 14.4 V 14.4 H 9.6 Z", 0.0, "M 9,2.6 V 5.4 M 12,2.6 V 5.4 M 15,2.6 V 5.4 M 9,18.6 V 21.4 M 12,18.6 V 21.4 M 15,18.6 V 21.4 M 2.6,9 H 5.4 M 2.6,12 H 5.4 M 2.6,15 H 5.4 M 18.6,9 H 21.4 M 18.6,12 H 21.4 M 18.6,15 H 21.4", 1.5 } },
+            { "batterie", new object[] { "M 4.7,6.4 H 17 A 3.3,3.3 0 0 1 20.3,9.7 V 14.3 A 3.3,3.3 0 0 1 17,17.6 H 4.7 A 3.3,3.3 0 0 1 1.4,14.3 V 9.7 A 3.3,3.3 0 0 1 4.7,6.4 Z", 1.5, "M 5.1,8.7 H 16.6 A 1.4,1.4 0 0 1 18,10.1 V 13.9 A 1.4,1.4 0 0 1 16.6,15.3 H 5.1 A 1.4,1.4 0 0 1 3.7,13.9 V 10.1 A 1.4,1.4 0 0 1 5.1,8.7 Z", 0.0, "M 21.8,9.9 A 2.3,2.3 0 0 1 21.8,14.1 Z", 0.0 } },
             { "pile", new object[] { "M 7,9 H 17 A 2.2,2.2 0 0 1 19.2,11.2 V 18.4 A 2.2,2.2 0 0 1 17,20.6 H 7 A 2.2,2.2 0 0 1 4.8,18.4 V 11.2 A 2.2,2.2 0 0 1 7,9 Z", 0.0, "M 6.6,6.2 H 17.4 M 8.6,3.4 H 15.4", 1.7 } },
             { "casque", new object[] { "M 4.2,14.6 V 12.2 A 7.8,7.8 0 0 1 19.8,12.2 V 14.6", 1.9, "M 4.2,13.2 H 6.4 A 1.4,1.4 0 0 1 7.8,14.6 V 18.8 A 1.4,1.4 0 0 1 6.4,20.2 H 5.6 A 2.4,2.4 0 0 1 3.2,17.8 V 14.2 A 1,1 0 0 1 4.2,13.2 Z M 19.8,13.2 H 17.6 A 1.4,1.4 0 0 0 16.2,14.6 V 18.8 A 1.4,1.4 0 0 0 17.6,20.2 H 18.4 A 2.4,2.4 0 0 0 20.8,17.8 V 14.2 A 1,1 0 0 0 19.8,13.2 Z", 0.0 } },
             { "ecouteurs", new object[] { "M 6.4,3.8 A 3.7,3.7 0 0 1 10.1,7.5 V 19 A 1.4,1.4 0 0 1 7.3,19 V 11.1 A 3.7,3.7 0 1 1 6.4,3.8 Z M 17.6,3.8 A 3.7,3.7 0 0 0 13.9,7.5 V 19 A 1.4,1.4 0 0 0 16.7,19 V 11.1 A 3.7,3.7 0 1 0 17.6,3.8 Z", 0.0 } },
@@ -234,6 +243,29 @@ namespace GlowUp
             { "montre", new object[] { "M 8.4,6.4 H 15.6 A 2.2,2.2 0 0 1 17.8,8.6 V 15.4 A 2.2,2.2 0 0 1 15.6,17.6 H 8.4 A 2.2,2.2 0 0 1 6.2,15.4 V 8.6 A 2.2,2.2 0 0 1 8.4,6.4 Z", 1.8, "M 8.8,6 L 9.4,2.6 H 14.6 L 15.2,6 Z M 8.8,18 L 9.4,21.4 H 14.6 L 15.2,18 Z", 0.0 } },
             { "telephone", new object[] { "M 8.4,2.6 H 15.6 A 2.2,2.2 0 0 1 17.8,4.8 V 19.2 A 2.2,2.2 0 0 1 15.6,21.4 H 8.4 A 2.2,2.2 0 0 1 6.2,19.2 V 4.8 A 2.2,2.2 0 0 1 8.4,2.6 Z", 1.8, "M 10.6,18.4 H 13.4", 1.6 } },
             { "options", new object[] { "M 5.4,12 V 12.1 M 12,12 V 12.1 M 18.6,12 V 12.1", 3.6 } },
+            { "retour", new object[] { "M 14.8,4.8 L 7.6,12 L 14.8,19.2", 2.3 } },
+            { "suite", new object[] { "M 9.2,4.8 L 16.4,12 L 9.2,19.2", 2.3 } },
+            { "visage", new object[] { "M 12,2.8 A 9.2,9.2 0 1 1 11.99,2.8 Z M 7.8,14.2 A 4.8,4.8 0 0 0 16.2,14.2", 1.8, "M 8.9,8.6 A 1.2,1.4 0 1 1 8.89,8.6 Z M 15.1,8.6 A 1.2,1.4 0 1 1 15.09,8.6 Z", 0.0 } },
+            { "avion", new object[] { "M 12,1.8 C 13.2,1.8 13.9,3.2 13.9,5 V 8.9 L 21.6,13.6 V 15.8 L 13.9,13.4 V 18 L 16.4,20 V 21.8 L 12,20.6 L 7.6,21.8 V 20 L 10.1,18 V 13.4 L 2.4,15.8 V 13.6 L 10.1,8.9 V 5 C 10.1,3.2 10.8,1.8 12,1.8 Z", 0.0 } },
+            { "globe", new object[] { "M 12,2.8 A 9.2,9.2 0 1 1 11.99,2.8 Z M 12,2.8 C 7,7.4 7,16.6 12,21.2 M 12,2.8 C 17,7.4 17,16.6 12,21.2 M 3.2,9.2 H 20.8 M 3.2,14.8 H 20.8", 1.5 } },
+            { "acces", new object[] { "M 12,2.6 A 9.4,9.4 0 1 1 11.99,2.6 Z", 1.5, "M 12,5.4 A 1.6,1.6 0 1 1 11.99,5.4 Z", 0.0, "M 7.2,9.8 L 12,10.7 L 16.8,9.8 M 12,10.7 V 13.6 M 12,13.6 L 9.8,18.4 M 12,13.6 L 14.2,18.4", 1.7 } },
+            { "bouclier", new object[] { "M 12,2.6 C 14.4,4.4 17,5.2 19.8,5.4 V 11.4 C 19.8,16.2 16.6,19.6 12,21.4 C 7.4,19.6 4.2,16.2 4.2,11.4 V 5.4 C 7,5.2 9.6,4.4 12,2.6 Z", 0.0 } },
+            { "disque", new object[] { "M 5.6,6 H 18.4 A 1.8,1.8 0 0 1 20,7 L 21.6,13 V 17 A 1.8,1.8 0 0 1 19.8,18.8 H 4.2 A 1.8,1.8 0 0 1 2.4,17 V 13 L 4,7 A 1.8,1.8 0 0 1 5.6,6 Z", 1.7, "M 2.8,13 H 21.2", 1.5, "M 17.6,15.9 V 16", 2.2 } },
+            { "imprimante", new object[] { "M 7,8.4 V 3.8 H 17 V 8.4 M 7,17 H 5 A 2,2 0 0 1 3,15 V 10.4 A 2,2 0 0 1 5,8.4 H 19 A 2,2 0 0 1 21,10.4 V 15 A 2,2 0 0 1 19,17 H 17 M 7,13.6 H 17 V 20.4 H 7 Z", 1.7 } },
+            { "ethernet", new object[] { "M 8.4,7 L 3.6,12 L 8.4,17 M 15.6,7 L 20.4,12 L 15.6,17 M 9,12 V 12.1 M 12,12 V 12.1 M 15,12 V 12.1", 2.0 } },
+            { "mouvement", new object[] { "M 14.4,5.6 A 6.4,6.4 0 1 1 14.39,5.6 Z", 0.0, "M 8.6,4.6 A 8,8 0 0 0 8.6,19.4 M 4.8,6.6 A 8,8 0 0 0 4.8,17.4", 1.5 } },
+            { "carte", new object[] { "M 4.6,4.8 H 19.4 A 2.2,2.2 0 0 1 21.6,7 V 17 A 2.2,2.2 0 0 1 19.4,19.2 H 4.6 A 2.2,2.2 0 0 1 2.4,17 V 7 A 2.2,2.2 0 0 1 4.6,4.8 Z", 1.7, "M 8.2,8.4 A 2,2 0 1 1 8.19,8.4 Z M 4.9,15.8 C 5,13.8 6.4,13 8.2,13 C 10,13 11.4,13.8 11.5,15.8 Z", 0.0, "M 14,10 H 18.6 M 14,14 H 18.6", 1.6 } },
+            { "personne", new object[] { "M 12,3.2 A 4.4,4.4 0 1 1 11.99,3.2 Z M 3.6,20.6 C 3.6,16 7.2,13.8 12,13.8 C 16.8,13.8 20.4,16 20.4,20.6 Z", 0.0 } },
+            { "cloche", new object[] { "M 12,2.4 C 8.2,2.4 6,5.2 6,8.8 V 12.4 L 3.9,16.6 H 20.1 L 18,12.4 V 8.8 C 18,5.2 15.8,2.4 12,2.4 Z M 9.2,18.4 A 2.9,2.9 0 0 0 14.8,18.4 Z", 0.0 } },
+            { "dock", new object[] { "M 4.6,4.2 H 19.4 A 2.2,2.2 0 0 1 21.6,6.4 V 17.6 A 2.2,2.2 0 0 1 19.4,19.8 H 4.6 A 2.2,2.2 0 0 1 2.4,17.6 V 6.4 A 2.2,2.2 0 0 1 4.6,4.2 Z", 1.7, "M 5.4,13.6 h 3.4 v 3.4 h -3.4 Z M 10.3,13.6 h 3.4 v 3.4 h -3.4 Z M 15.2,13.6 h 3.4 v 3.4 h -3.4 Z", 0.0 } },
+            { "barre", new object[] { "M 4.6,4.2 H 19.4 A 2.2,2.2 0 0 1 21.6,6.4 V 17.6 A 2.2,2.2 0 0 1 19.4,19.8 H 4.6 A 2.2,2.2 0 0 1 2.4,17.6 V 6.4 A 2.2,2.2 0 0 1 4.6,4.2 Z", 1.7, "M 3,5.4 H 21 V 9.6 H 3 Z", 0.0 } },
+            { "ile", new object[] { "M 6.8,7.4 H 17.2 A 4.6,4.6 0 0 1 17.2,16.6 H 6.8 A 4.6,4.6 0 0 1 6.8,7.4 Z", 1.8, "M 16.9,10 A 2,2 0 1 1 16.89,10 Z", 0.0 } },
+            { "fleur", new object[] { "M 12,3 A 3,3 0 1 1 11.99,3 Z M 17.2,6 A 3,3 0 1 1 17.19,6 Z M 17.2,12 A 3,3 0 1 1 17.19,12 Z M 12,15 A 3,3 0 1 1 11.99,15 Z M 6.8,12 A 3,3 0 1 1 6.79,12 Z M 6.8,6 A 3,3 0 1 1 6.79,6 Z", 1.5, "M 12,10 A 2,2 0 1 1 11.99,10 Z", 0.0 } },
+            { "widgets", new object[] { "M 5.2,3.4 H 8.8 A 1.8,1.8 0 0 1 10.6,5.2 V 18.8 A 1.8,1.8 0 0 1 8.8,20.6 H 5.2 A 1.8,1.8 0 0 1 3.4,18.8 V 5.2 A 1.8,1.8 0 0 1 5.2,3.4 Z M 15.2,3.4 H 18.8 A 1.8,1.8 0 0 1 20.6,5.2 V 8.8 A 1.8,1.8 0 0 1 18.8,10.6 H 15.2 A 1.8,1.8 0 0 1 13.4,8.8 V 5.2 A 1.8,1.8 0 0 1 15.2,3.4 Z M 15.2,13.4 H 18.8 A 1.8,1.8 0 0 1 20.6,15.2 V 18.8 A 1.8,1.8 0 0 1 18.8,20.6 H 15.2 A 1.8,1.8 0 0 1 13.4,18.8 V 15.2 A 1.8,1.8 0 0 1 15.2,13.4 Z", 0.0 } },
+            { "main", new object[] { "M 7.6,13.4 V 6.2 A 1.3,1.3 0 0 1 10.2,6.2 V 11 M 10.2,11 V 4.1 A 1.3,1.3 0 0 1 12.8,4.1 V 11 M 12.8,11 V 5 A 1.3,1.3 0 0 1 15.4,5 V 11.6 M 15.4,11.6 V 7.6 A 1.3,1.3 0 0 1 18,7.6 V 14.2 C 18,18.6 15.8,21.2 12.2,21.2 C 9.2,21.2 7.6,19.6 6,16.8 L 3.9,13.1 A 1.35,1.35 0 0 1 6.2,11.7 L 7.6,13.8", 1.7 } },
+            { "pave", new object[] { "M 4.8,4.6 H 19.2 A 2.2,2.2 0 0 1 21.4,6.8 V 17.2 A 2.2,2.2 0 0 1 19.2,19.4 H 4.8 A 2.2,2.2 0 0 1 2.6,17.2 V 6.8 A 2.2,2.2 0 0 1 4.8,4.6 Z", 1.8, "M 3,14.8 H 21 M 12,14.8 V 19", 1.5 } },
+            { "verreclair", new object[] { "M 9.4,9 H 18.6 A 2.6,2.6 0 0 1 21.2,11.6 V 16.4 A 2.6,2.6 0 0 1 18.6,19 H 9.4 A 2.6,2.6 0 0 1 6.8,16.4 V 11.6 A 2.6,2.6 0 0 1 9.4,9 Z", 1.6, "M 4.6,14.6 A 2.4,2.4 0 0 1 2.8,12.2 V 7.6 A 2.6,2.6 0 0 1 5.4,5 H 14.6 A 2.4,2.4 0 0 1 17,6.8", 1.6 } },
+            { "verreteinte", new object[] { "M 9.4,9 H 18.6 A 2.6,2.6 0 0 1 21.2,11.6 V 16.4 A 2.6,2.6 0 0 1 18.6,19 H 9.4 A 2.6,2.6 0 0 1 6.8,16.4 V 11.6 A 2.6,2.6 0 0 1 9.4,9 Z", 0.0, "M 4.6,14.6 A 2.4,2.4 0 0 1 2.8,12.2 V 7.6 A 2.6,2.6 0 0 1 5.4,5 H 14.6 A 2.4,2.4 0 0 1 17,6.8 H 9 A 4,4 0 0 0 4.6,10.8 Z", 0.0 } },
             { "brume", new object[] { "M 6.6,13 A 4.3,4.3 0 0 1 6.2,4.4 A 6,6 0 0 1 17.6,4 A 4.5,4.5 0 0 1 17.2,13 Z", 0.0, "M 4,16.6 H 20 M 6.4,20.4 H 17.6", 1.8 } } };
 
         static readonly Dictionary<string, Geometry> cache = new Dictionary<string, Geometry>();
@@ -388,17 +420,28 @@ namespace GlowUp
             eclat = new Border { CornerRadius = new CornerRadius(r), Background = Brushes.White, Opacity = 0, IsHitTestVisible = false };
             // Un reflet suit la souris sur chaque plaque ; celles qui se cliquent s'eclairent et grossissent aussi.
             reflet = new Border { CornerRadius = new CornerRadius(r), Background = lueur, Opacity = 0, IsHitTestVisible = false }; MouseMove += delegate(object o, MouseEventArgs e) { lueur.Center = lueur.GradientOrigin = e.GetPosition(this); };
-            MouseEnter += delegate { reflet.BeginAnimation(OpacityProperty, Ui.Anim(reflet.Opacity, 1, 150)); if (Clic == null) return; eclat.BeginAnimation(OpacityProperty, Ui.Anim(eclat.Opacity, .1, 120)); var a = new DoubleAnimation(1.04, TimeSpan.FromMilliseconds(260)) { EasingFunction = new BackEase { Amplitude = .7, EasingMode = EasingMode.EaseOut } }; z.BeginAnimation(ScaleTransform.ScaleXProperty, a); z.BeginAnimation(ScaleTransform.ScaleYProperty, a); };
+            MouseEnter += delegate { reflet.BeginAnimation(OpacityProperty, Ui.Anim(reflet.Opacity, 1, 150)); if (Clic == null) return; eclat.BeginAnimation(OpacityProperty, Ui.Anim(eclat.Opacity, .1, 120)); var a = new DoubleAnimation(Doser(1.04), TimeSpan.FromMilliseconds(260)) { EasingFunction = new BackEase { Amplitude = .7, EasingMode = EasingMode.EaseOut } }; z.BeginAnimation(ScaleTransform.ScaleXProperty, a); z.BeginAnimation(ScaleTransform.ScaleYProperty, a); };
             MouseLeave += delegate { if (appui) Eteindre(); appui = false; reflet.BeginAnimation(OpacityProperty, Ui.Anim(reflet.Opacity, 0, 240)); eclat.BeginAnimation(OpacityProperty, Ui.Anim(eclat.Opacity, 0, 180)); Echelle(1, 180); };
-            MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { if (Clic == null) return; appui = true; bool vif = Direct.Toucher(vitre, e.GetPosition(this), .95, false); eclat.BeginAnimation(OpacityProperty, Ui.Anim(eclat.Opacity, vif ? .05 : .16, 80)); if (vif && Onde != null) Onde(this, PointToScreen(e.GetPosition(this)), false); Echelle(vif ? 1.085 : .955, vif ? 170 : 90); e.Handled = true; };
+            MouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { if (Clic == null) return; appui = true; bool vif = Direct.Toucher(vitre, e.GetPosition(this), .95, false); eclat.BeginAnimation(OpacityProperty, Ui.Anim(eclat.Opacity, vif ? .05 : .16, 80)); if (vif && Onde != null) Onde(this, PointToScreen(e.GetPosition(this)), false); Echelle(Doser(vif ? 1.085 : .955), vif ? 170 : 90); e.Handled = true; };
             Loaded += delegate { Onde -= Recevoir; Onde += Recevoir; }; Unloaded += delegate { Onde -= Recevoir; };
             MouseLeftButtonUp += delegate(object o, MouseButtonEventArgs e) { if (!appui) return; appui = false; Eteindre(); eclat.BeginAnimation(OpacityProperty, Ui.Anim(eclat.Opacity, .08, 160)); Rebond(); e.Handled = true; if (Clic != null) Clic(); };
         }
+        double Doser(double v) { return 1 + (v - 1) * Math.Min(1, 100 / Math.Max(Width, Height)); } // une grande plaque ne grossit pas de plus de pixels qu'une petite
+        // Pour le verre liquide (Nappe.cs) : cacher son propre verre, et dire ou elle en est.
+        public void Nue(bool oui) { if (vitre != null) vitre.Opacity = oui ? 0 : 1; }
+        // Un verre qu'on remplace : l'ancien sans son contenu, le neuf d'abord presque invisible (voir Centre.Relayer). L'opacite se met autour du verre :
+        // sur l'image elle-meme, WPF l'applique avant l'effet, et le verre devient noir au lieu de s'effacer.
+        readonly Grid tour = new Grid { IsHitTestVisible = false }; public void Verre_(double o) { tour.Opacity = o; } public void Paraitre() { tour.Opacity = 1; var a = Ui.Anim(0, 1, 180); a.FillBehavior = FillBehavior.Stop; tour.BeginAnimation(OpacityProperty, a); }
+        public void Depouiller() { Clic = null; ToolTip = null; IsHitTestVisible = false; while (Children.Count > 3) Children.RemoveAt(3); }
+        public double Grandeur { get { return z.ScaleX; } } EffetVerre Effet { get { return vitre == null ? null : vitre.Effect as EffetVerre; } }
+        public double Teinte { get { var e = Effet; return e == null ? 0 : (double)e.GetValue(EffetVerre.TeinteProperty); } }
+        public System.Windows.Media.Media3D.Point4D Lueur { get { var e = Effet; return e == null ? new System.Windows.Media.Media3D.Point4D() : (System.Windows.Media.Media3D.Point4D)e.GetValue(EffetVerre.DoigtProperty); } }
+        public void Laisser() { if (appui) Eteindre(); appui = false; Echelle(1, 200); } // l'appui est devenu un geste : plus de clic
         void Eteindre() { Direct.Toucher(vitre, new Point(), 0, true); if (Onde != null) Onde(this, new Point(), true); }
         // La lumiere d'une plaque qu'on touche deborde un peu sur ses voisines.
         void Recevoir(Plaque de, Point p, bool lache) { if (de == this || vitre == null || !IsVisible) return; if (lache) { Direct.Toucher(vitre, p, 0, true); return; } p = PointFromScreen(p); double dx = Math.Max(0, Math.Max(-p.X, p.X - Width)), dy = Math.Max(0, Math.Max(-p.Y, p.Y - Height)), d = Math.Sqrt(dx * dx + dy * dy); if (d < 90) Direct.Toucher(vitre, p, .6 * (1 - d / 110), false); }
         public double Rayon;
-        public void Cuire(Zone zone, double ox, double oy, double voile) { Children.Insert(0, vitre = Verre.Plaque(Verre.Cuire(zone, ox + Margin.Left, oy + Margin.Top, Width, Height, Rayon, voile, .30))); Children.Insert(1, eclat); Children.Insert(2, reflet); }
+        public void Cuire(Zone zone, double ox, double oy, double voile) { tour.Children.Add(vitre = Verre.Plaque(Verre.Cuire(zone, ox + Margin.Left, oy + Margin.Top, Width, Height, Rayon, voile, .30))); Children.Insert(0, tour); Children.Insert(1, eclat); Children.Insert(2, reflet); }
         void Echelle(double v, int ms) { z.BeginAnimation(ScaleTransform.ScaleXProperty, Ui.Anim(z.ScaleX, v, ms)); z.BeginAnimation(ScaleTransform.ScaleYProperty, Ui.Anim(z.ScaleY, v, ms)); }
         public void Soulever(bool oui) { Echelle(oui ? 1.06 : 1, 150); BeginAnimation(OpacityProperty, Ui.Anim(Opacity, oui ? .92 : 1, 150)); }
         void Rebond()
