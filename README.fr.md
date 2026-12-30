@@ -18,7 +18,7 @@ Une barre de menus, un Dock, une île qui réagit, du verre liquide, des widgets
 
 - **C'est quoi ?** Un petit programme gratuit qui change *l'apparence* de Windows 11. Il ne remplace pas Windows.
 - **C'est pour qui ?** Pour tous ceux qui trouvent leur PC un peu triste, même ancien ou modeste.
-- **Est-ce que c'est lourd ?** Le programme pèse moins de 2 Mo. Compte environ 300 Mo de mémoire quand il tourne.
+- **Est-ce que c'est lourd ?** Le programme pèse moins de 3 Mo. Compte environ 300 Mo de mémoire quand il tourne.
 - **Est-ce sans danger pour mon PC ?** Il n'installe aucun pilote et ne modifie aucun fichier de Windows. Il ne demande pas les droits d'administrateur, sauf si tu relies un téléphone (une autorisation du pare-feu) ou si tu changes le nom de la page du code. Tout le code est ici, chacun peut le lire.
 - **Je peux revenir en arrière ?** Oui, quand tu veux, avec un double-clic.
 
@@ -57,9 +57,11 @@ La musique, un minuteur, une photo qui arrive, un appel, la charge : elle grandi
 
 ### Tes écouteurs s'annoncent
 
-Quand ils se connectent, une petite carte de verre arrive et ils tournent en 3D. Pour les relier ou les couper, un clic suffit, et tu peux leur donner le nom que tu veux.
+Quand ils se connectent, une petite carte de verre arrive avec leur image et leur batterie. Pour les relier ou les couper, un clic suffit, et tu peux leur donner le nom que tu veux.
 
-![La carte des écouteurs avec la batterie de chaque côté et du boîtier, un casque prêt à se connecter, et la liste Bluetooth](docs/fr/earbuds.webp)
+Dans **Réglages Système…** → **Bluetooth**, choisis l'image qui ressemble aux tiens : écouteurs avec ou sans embouts, casque noir ou blanc.
+
+![La carte des écouteurs avec la batterie de chaque côté et du boîtier, celles d'un casque noir et d'un casque blanc, et la liste Bluetooth](docs/fr/earbuds.webp)
 
 La batterie de chaque oreillette s'affiche quand les écouteurs la donnent (les AirPods le font). Pour les autres, une seule batterie, ou aucune.
 
@@ -214,7 +216,7 @@ Presque tout est dans la barre de menus : menu GlowUp → **Réglages Système�
 | `prenom=Alex` | Le nom affiché sous « bonjour » et sur l'écran verrouillé. |
 | `galerie=D:\Fonds` | Le dossier de la galerie de fonds d'écran. Deux images nommées `Lac - jour` et `Lac - nuit` changent toutes seules. |
 
-Pour ton propre logo dans la barre de menus ou ta propre icône d'Explorateur, place `marque.txt` (un tracé SVG sur une grille de 24×24) ou `explorateur.png` (128×128) dans `app/perso/`.
+Pour ton propre logo dans la barre de menus ou ta propre icône d'Explorateur, place `marque.txt` (un tracé SVG sur une grille de 24×24) ou `explorateur.png` (128×128) dans `app/perso/`. Tes propres photos d'écouteurs ou de casque marchent aussi, en PNG à fond transparent : `ecouteurs-embouts.png`, `ecouteurs-sans.png`, `casque-noir.png`, `casque-blanc.png`.
 </details>
 
 ## Participer
@@ -229,4 +231,4 @@ Si GlowUp rend ton PC plus agréable à ouvrir, une ⭐ aide les autres à le tr
 
 [MIT](LICENSE). La police [Inter](https://rsms.me/inter/) est fournie sous [SIL Open Font License](app/polices/LICENCE-Inter.txt).
 
-GlowUp est un projet indépendant, ni affilié à Apple ou Microsoft, ni approuvé par eux. Il ne contient aucune illustration d'Apple : les écouteurs, par exemple, sont dessinés par le programme. Mac, iPhone, AirPods et Dynamic Island sont des marques d'Apple Inc. ; Windows est une marque de Microsoft Corporation.
+GlowUp est un projet indépendant, ni affilié à Apple ou Microsoft, ni approuvé par eux. Il ne contient aucune illustration d'Apple : les images des écouteurs et des casques, par exemple, ont été créées pour GlowUp. Mac, iPhone, AirPods et Dynamic Island sont des marques d'Apple Inc. ; Windows est une marque de Microsoft Corporation.

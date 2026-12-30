@@ -18,7 +18,7 @@ It is still your Windows: same apps, same files, nothing deleted. One double-cli
 
 - **What is it?** A small free program that changes how Windows 11 *looks*. It does not replace Windows.
 - **Who is it for?** Anyone who finds their PC a bit dull, even an old or modest one.
-- **Is it heavy?** The program is under 2 MB. Count on about 300 MB of memory while it runs.
+- **Is it heavy?** The program is under 3 MB. Count on about 300 MB of memory while it runs.
 - **Is it safe for my PC?** It installs no driver and changes no Windows file. It asks for no administrator rights, unless you link a phone (one firewall permission) or change the name on the PIN page. All the code is here for anyone to read.
 - **Can I go back?** Yes, any time, with a double-click.
 
@@ -57,9 +57,11 @@ Music, a timer, a photo coming in, a call, charging: it grows when something hap
 
 ### Your earbuds say hello
 
-When they connect, a small glass card shows up and they spin in 3D. Connecting or disconnecting takes one click, and you can give them any name you like.
+When they connect, a small glass card shows up with their picture and their battery. Connecting or disconnecting takes one click, and you can give them any name you like.
 
-![The earbuds card with the battery of each side and of the case, headphones ready to connect, and the Bluetooth list](docs/en/earbuds.webp)
+In **System Settings…** → **Bluetooth**, pick the picture that looks like yours: earbuds with or without tips, black or white headphones.
+
+![The earbuds card with the battery of each side and of the case, the cards of black and white headphones, and the Bluetooth list](docs/en/earbuds.webp)
 
 The battery of each earbud shows when the earbuds share it (AirPods do). For others, you get a single battery level, or none.
 
@@ -214,7 +216,7 @@ Most settings are in the menu bar: GlowUp menu → **System Settings…** A few 
 | `prenom=Alex` | The name shown under "hello" and on the lock screen. |
 | `galerie=D:\Wallpapers` | Folder of the wallpaper gallery. Two pictures named `Lake - day` and `Lake - night` switch by themselves. |
 
-For your own logo in the menu bar or your own File Explorer icon, put `marque.txt` (an SVG path on a 24×24 grid) or `explorateur.png` (128×128) in `app/perso/`.
+For your own logo in the menu bar or your own File Explorer icon, put `marque.txt` (an SVG path on a 24×24 grid) or `explorateur.png` (128×128) in `app/perso/`. Your own photos of earbuds or headphones work too, as PNG files with a transparent background: `ecouteurs-embouts.png` (earbuds with tips), `ecouteurs-sans.png` (without tips), `casque-noir.png` (black headphones), `casque-blanc.png` (white headphones).
 </details>
 
 ## Take part
@@ -229,4 +231,4 @@ If GlowUp makes your PC nicer to open, a ⭐ helps other people find it.
 
 [MIT](LICENSE). The [Inter](https://rsms.me/inter/) typeface is included under the [SIL Open Font License](app/polices/LICENCE-Inter.txt).
 
-GlowUp is an independent project, not affiliated with or endorsed by Apple or Microsoft. It contains no Apple artwork: the earbuds, for example, are drawn by the program itself. Mac, iPhone, AirPods and Dynamic Island are trademarks of Apple Inc.; Windows is a trademark of Microsoft Corporation.
+GlowUp is an independent project, not affiliated with or endorsed by Apple or Microsoft. It contains no Apple artwork: the pictures of the earbuds and headphones, for example, were made for GlowUp. Mac, iPhone, AirPods and Dynamic Island are trademarks of Apple Inc.; Windows is a trademark of Microsoft Corporation.

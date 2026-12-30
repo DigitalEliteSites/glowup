@@ -109,7 +109,7 @@ namespace GlowUp
             "Bluetooth désactivé", "Bluetooth Is Off", "Réglages Écran…", "Display Settings…", "Retour", "Back", "Tire pour changer la taille", "Drag to resize", "Wi-Fi désactivé", "Wi-Fi Is Off", "Clique pour ajouter, ou fais glisser jusqu’à sa place.", "Click to add, or drag it into place.",
             "Toutes", "All", "Haut-parleurs", "Speakers", "Commandes", "Controls", "Outils", "Tools", "Son et musique", "Sound & Music", "Réglages Wi-Fi…", "Wi-Fi Settings…",
             "Affichage", "Display", "Ajouter", "Add", "Connexions", "Connections", "Demander à ", "Ask ",
-            "Réglages du Dock…", "Dock Settings…", "Boîtier", "Case", "Tes écouteurs", "Your Earbuds", "Connecter", "Connect", "La même image quand le PC est verrouillé.", "The same picture when the PC is locked.",
+            "Réglages du Dock…", "Dock Settings…", "Boîtier", "Case", "Tes écouteurs", "Your Earbuds", "Ton casque", "Your Headphones", "Image des écouteurs", "Earbuds Picture", "Image du casque", "Headphones Picture", "Noir", "Black", "Blanc", "White", "Connecter", "Connect", "La même image quand le PC est verrouillé.", "The same picture when the PC is locked.",
             "Sinon, un clic l’ouvre.", "Otherwise, a click opens it.",
             "Accessibilité", "Accessibility", "Ton nom reste sur ce PC. Il n’est envoyé nulle part.", "Your name stays on this PC. It is never sent anywhere.", "Lumière blanche", "White Glow",
             "Boutons liquides", "Liquid Buttons", "Effet génie", "Genie Effect", "Paroles des chansons", "Song Lyrics",
