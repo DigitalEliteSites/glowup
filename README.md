@@ -6,9 +6,9 @@
 A menu bar, a Dock, an island that reacts, liquid glass, widgets, your earbuds and your iPhone linked, inspired by the Mac.<br>
 It is still your Windows: same apps, same files, nothing deleted. One double-click to undo.
 
-<a href="docs/glowup-3.mp4"><img src="docs/glowup-3.webp" width="360" alt="GlowUp 3 in 22 seconds: the Dynamic Island, the earbuds and headphones cards, a photo sent from an iPhone, a timer started by voice, and the wallpapers"></a>
+<a href="docs/glowup-3.mp4?raw=true"><img src="docs/glowup-3.webp" width="360" alt="GlowUp 3 in 22 seconds: the Dynamic Island, the earbuds and headphones cards, a photo sent from an iPhone, a timer started by voice, and the wallpapers"></a>
 
-*GlowUp 3 in 22 seconds, with words in French. Click it for the [video with sound](docs/glowup-3.mp4).*<br>
+*GlowUp 3 in 22 seconds, with words in French. Click it to download the [video with sound](docs/glowup-3.mp4?raw=true) (8 MB).*<br>
 *Jarvis, the assistant you see in it, is my own and is [not in the download](#what-about-ai).*
 
 [Français](README.fr.md) · [Install](#install) · [What changes](#what-changes) · [What about AI?](#what-about-ai) · [Wallpapers](docs/wallpapers.md) · [Undo](#undo) · [Questions](#questions)
@@ -29,9 +29,9 @@ It is still your Windows: same apps, same files, nothing deleted. One double-cli
 
 **The same change, on video**
 
-[![Before and after: a regular Windows 11 laptop turns into GlowUp, then back again](docs/glowup.webp)](docs/glowup.mp4)
+[![Before and after: a regular Windows 11 laptop turns into GlowUp, then back again](docs/glowup.webp)](docs/glowup.mp4?raw=true)
 
-*Filmed on a real Windows 11 laptop, with the first version. Click it for the [full-quality video](docs/glowup.mp4).*
+*Filmed on a real Windows 11 laptop, with the first version. Click it to download the [full-quality video](docs/glowup.mp4?raw=true) (3 MB).*
 
 </div>
 
