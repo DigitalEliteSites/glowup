@@ -6,9 +6,10 @@
 Une barre de menus, un Dock, une île qui réagit, du verre liquide, des widgets, tes écouteurs et ton iPhone reliés, inspirés du Mac.<br>
 Ça reste ton Windows : mêmes applis, mêmes fichiers, rien n'est supprimé. Un double-clic pour revenir en arrière.
 
-[![Avant et après : un PC portable Windows 11 ordinaire se transforme avec GlowUp, puis redevient comme avant](docs/glowup.webp)](docs/glowup.mp4)
+<a href="docs/glowup-3.mp4"><img src="docs/glowup-3.webp" width="360" alt="GlowUp 3 en 22 secondes : la Dynamic Island, les cartes des écouteurs et du casque, une photo envoyée depuis un iPhone, un minuteur lancé à la voix, et les fonds d'écran"></a>
 
-*Filmé sur un vrai PC portable Windows 11, avec la première version. Clique dessus pour la [vidéo en pleine qualité](docs/glowup.mp4).*
+*GlowUp 3 en 22 secondes. Clique dessus pour la [vidéo avec le son](docs/glowup-3.mp4).*<br>
+*Jarvis, l'assistant qu'on y voit, est le mien : il n'est [pas dans le téléchargement](#et-lia-).*
 
 [English](README.md) · [Installer](#installer) · [Ce qui change](#ce-qui-change) · [Et l'IA ?](#et-lia-) · [Fonds d'écran](docs/wallpapers.fr.md) · [Revenir en arrière](#revenir-en-arrière) · [Questions](#questions)
 
@@ -23,6 +24,16 @@ Une barre de menus, un Dock, une île qui réagit, du verre liquide, des widgets
 - **Je peux revenir en arrière ?** Oui, quand tu veux, avec un double-clic.
 
 ![Avant : un bureau Windows 11 ordinaire. Après : le même PC avec GlowUp](docs/before-after.png)
+
+<div align="center">
+
+**Le même changement, en vidéo**
+
+[![Avant et après : un PC portable Windows 11 ordinaire se transforme avec GlowUp, puis redevient comme avant](docs/glowup.webp)](docs/glowup.mp4)
+
+*Filmé sur un vrai PC portable Windows 11, avec la première version. Clique dessus pour la [vidéo en pleine qualité](docs/glowup.mp4).*
+
+</div>
 
 ## Installer
 
